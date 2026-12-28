@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.egg-info/
+scope.local.json
+audit*.json
+.env*
+
+# Local TLS keys, certificates and private scopes
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.local.json

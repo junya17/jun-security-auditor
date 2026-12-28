@@ -1,0 +1,11 @@
+{
+  "targets": {
+    "my-local-app": {
+      "authorized": true,
+      "url": "http://127.0.0.1:8000/",
+      "loopback": true,
+      "source": "./demo-source",
+      "dependency_report": "./dependency-demo.json"
+    }
+  }
+}
