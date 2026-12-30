@@ -5,6 +5,7 @@ import re
 import ssl
 from .model import Finding as F, report
 from .supply_chain import inventory
+from .venv_inventory import installed_packages
 
 MAX_PACKAGES = 200
 MAX_RESPONSE = 2 * 1024 * 1024
@@ -38,6 +39,18 @@ def online_audit(target_id, target):
     findings = []
     # Source inventory takes priority; imported snapshots are explicitly optional.
     components, issues = inventory(target.source, target.dependency_report, online=True)
+    installed, install_issues = installed_packages(target.source)
+    issues.extend(install_issues)
+    for key, origins in installed.items():
+        components.setdefault(key, set()).update(origins)
+    # A manifest and installed snapshot can legitimately disagree. Keep both,
+    # but do not claim the manifest represents the active runtime.
+    versions = {}
+    for ecosystem, name, version in components:
+        if ecosystem == "pypi":
+            versions.setdefault(name, set()).add(version)
+    if any(len(v) > 1 for v in versions.values()):
+        issues.append("Multiple Python versions for a package detected; active version not determined.")
     keys = sorted(components)
     if len(keys) > MAX_PACKAGES:
         issues.append(f"Limit: only the first {MAX_PACKAGES} of {len(keys)} identities queried.")
@@ -46,6 +59,10 @@ def online_audit(target_id, target):
         issues.append("No supported exact package versions available; no request sent.")
     if target.dependency_report is not None:
         issues.append("Imported versions may be stale or from a different environment.")
+    rows = [{"ecosystem": ecosystem, "name": name, "version": version,
+             "origins": sorted(components[(ecosystem, name, version)]),
+             "status": "unverified", "fully_queried": False, "advisory_count": None}
+            for ecosystem, name, version in selected]
     checked = matched = 0
     partial = False
     if selected:
@@ -72,7 +89,9 @@ def online_audit(target_id, target):
                         raise ValueError("Invalid OSV advisory ID")
                     ids.add(aid)
                 normalized.append((sorted(ids), bool(token)))
-            for (ecosystem, name, version), (ids, more) in zip(selected, normalized):
+            for row, (ecosystem, name, version), (ids, more) in zip(rows, selected, normalized):
+                row.update(status="danger" if ids else ("unverified" if more else "pass"),
+                           fully_queried=not more, advisory_count=len(ids))
                 if more:
                     partial = True
                 else:
@@ -98,10 +117,13 @@ def online_audit(target_id, target):
                           "Provide supported exact version evidence; investigate omitted dependencies separately."))
     result = report(target_id, findings)
     result["mode"] = "dependency-online"
+    result["components"] = rows
+    result["component_inventory"] = {"detected": len(keys), "listed": len(rows),
+                                     "fully_queried": checked, "installed_identities": len(installed)}
     result["limitations"] = [
-        "Only exact identities in root requirements.txt, npm package-lock v2/v3 or supplied pip-audit JSON.",
+        "Only exact identities in root requirements.txt, npm package-lock v2/v3, supplied pip-audit JSON or conventional local virtual-environment metadata.",
         "OSV receives package ecosystem, name and version, including potentially private package names.",
-        "No project execution, dependency resolution or installation; Python transitive dependencies may be absent.",
+        "No project execution, dependency resolution or installation. Virtual-environment metadata does not prove actual usage, authenticity or deployment; global, custom, legacy and editable packages may be absent.",
         "OSV batch IDs only: no CVSS, fix-version, exploitability or CISA KEV evaluation.",
         "No matches means no matches in the queried database at this time, not proof of safety."
     ]

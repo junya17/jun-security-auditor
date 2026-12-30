@@ -48,6 +48,33 @@ function clearReport(){
   byId("download").disabled=true;
   byId("findings").replaceChildren(element("p","診断結果がここに表示されます。","empty"));
   byId("limitations").replaceChildren();
+  byId("component-panel").hidden=true;
+  byId("components").replaceChildren();
+  byId("component-summary").textContent="";
+}
+function renderComponents(){
+  const rows=report.components, info=report.component_inventory;
+  byId("component-panel").hidden=!Array.isArray(rows)||!info;
+  const body=byId("components");
+  body.replaceChildren();
+  if(byId("component-panel").hidden)return;
+  byId("component-summary").textContent="検出 "+info.detected+" 件 · 仮想環境由来 "+info.installed_identities+" 件 · OSV照会完了 "+info.fully_queried+" 件 · 表示 "+info.listed+" 件";
+  for(const component of rows){
+    const [label,style]=statuses[component.status]||statuses.unverified;
+    const tr=element("tr","");
+    const name=element("td",String(component.name));
+    name.append(element("small",String(component.ecosystem)));
+    const state=element("td","");
+    state.append(element("span",label,"status "+style));
+    if(component.advisory_count!==null && component.advisory_count!==undefined)
+      state.append(element("small","一致 "+String(component.advisory_count)+" 件"+(component.fully_queried?"":"（一部のみ）")));
+    tr.append(name,element("td",String(component.version)),element("td",(component.origins||[]).join(", ")),state);
+    body.append(tr);
+  }
+  if(!rows.length){
+    const tr=element("tr",""), cell=element("td","対応するライブラリが見つかりませんでした。","empty");
+    cell.colSpan=4;tr.append(cell);body.append(tr);
+  }
 }
 function renderReport(){
   if(!report)return;
@@ -69,6 +96,7 @@ function renderReport(){
   }
   if(!findings.length) list.append(element("p","該当する所見はありません。","empty"));
   byId("limitations").replaceChildren(...(report.limitations||[]).map(x=>element("li",String(x))));
+  renderComponents();
 }
 function download(data,name){
   const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
@@ -112,7 +140,7 @@ byId("scan").addEventListener("click",()=>operation(async()=>{
   renderReport();notice("診断完了。未検証項目も確認してください。");
 }));
 byId("online").addEventListener("click",()=>{
-  if(!window.confirm("OSV (api.osv.dev) にパッケージの種類・名前・バージョンを送信します。非公開パッケージ名も含まれる可能性があります。ソースコード・ファイルパス・認証トークンは送信しません。通信を許可しますか？"))return;
+  if(!window.confirm("OSV (api.osv.dev) にパッケージの種類・名前・バージョンを送信します。仮想環境・依存ファイルにある非公開パッケージ名も含まれる可能性があります。ソースコード・ファイルパス・認証トークンは送信しません。通信を許可しますか？"))return;
   operation(async()=>{
     clearReport();
     report=await request("/v1/dashboard/dependencies/"+encodeURIComponent(byId("target").value),"POST",{allow_network:true});

@@ -118,16 +118,21 @@ jun-audit dashboard --root ..
 2. パッケージ名・バージョン・エコシステム（非公開パッケージ名を含む可能性あり）の外部送信を確認して許可する。
 3. [OSV](https://google.github.io/osv.dev/post-v1-querybatch/) の固定HTTPS APIへ照会し、別の診断結果として表示・JSON保存する。
 
-- 対応: ルートの単純な完全固定 `requirements.txt`、npm `package-lock.json` v2/v3、登録済みpip-audit JSON。
+- 対応: ルートの単純な完全固定 `requirements.txt`、npm `package-lock.json` v2/v3、登録済みpip-audit JSON、およびソース直下のPython仮想環境（`.venv`、`venv`、`env`）。
+- 仮想環境は `pyvenv.cfg` と `lib/python3.x/site-packages/*.dist-info/METADATA` の宣言情報から検出する（macOS/LinuxのPOSIX対応環境）。空の `requirements.txt` でも検出できる。対象のPython、pip、パッケージ、.pthを実行しない。
+- 仮想環境ごとにシンボリックリンクを辿らず、記述子相対でフォルダを開き、メタデータのハードリンク・不正形式・直接URL/編集可能インストールを除外する。上限は500ディストリビューション、ヘッダー128 KiB、ディレクトリ項目1万、Pythonディレクトリ20。環境が複数、バージョンが不一致、グローバルパッケージが有効な可能性がある場合は未検証を併記する。従来のTOCTOU制限は残る。
+- 検査結果の「ライブラリ一覧」およびJSONの `components` に、最大200個の名前・バージョン・エコシステム・検出元・照会状態・一致件数を表示する。照会失敗時は未検証、一致件数は不明。固定依存ファイルと仮想環境は重複排除して照会する。
+- 仮想環境のメタデータは実際の使用・配備・パッケージの真正性を保証しない。プロジェクト外の環境、非標準レイアウト、従来型egg、直接URL、編集可能パッケージ、システム全体のパッケージは網羅しない。通常診断・SBOMの既存機能は変更しない。
 - ソースコード、ファイルパス、認証トークン、URL、ロックファイル全体は送らない。プロジェクトを実行・インストールしない。
 - 1回200個の重複排除したバージョン情報まで。OSV照会は15秒のソケットタイムアウト、2 MiBの応答上限、リダイレクト禁止。追加ページは取得せず未検証を表示する。
 - 一致はDANGER（既知脆弱性の一致であり、CVSSや実際の悪用可能性を評価したものではない）。未固定バージョン、未対応形式、通信失敗、上限超過は未検証。PASSは照会した識別子にOSVの一致がないことのみ示す。
 - 推移依存関係の解決、修正版の自動選定、CVSS・CVE別名・CISA KEVのオンライン照合は対象外。
 - 通常診断・SBOM生成からOSVに自動送信しない。毎回の明示同意、同一Origin、Bearer認証、許可root再確認が必要。通常APIの読み取り専用モードでは無効。
-- OSV応答を模擬した8件の追加テストを実施。実OSVへの通信・新ボタンの実ブラウザE2Eは未検証。
+- OSV応答を模擬した8件と仮想環境検出の8件の追加テストを実施。従来のオンライン検査については利用者のmacOSで2件の照会成功が画面上で報告された。今回の仮想環境自動検出・一覧表示の実macOS/実OSV連携・実ブラウザE2Eは未検証。
 
 ```bash
 python -m unittest discover -s tests -p test_online.py -v
+python -m unittest discover -s tests -p test_venv_inventory.py -v
 ```
 
 設定は既定で `~/.config/jun-security-auditor/scope.json` を作成し、登録時に保存する。
