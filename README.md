@@ -330,9 +330,9 @@ GitHub Actionsでは既存テストと新規テストをPython 3.11/3.12で実�
 手動実行で `.github/workflows/security-audit.yml` が起動する。
 ローカルでコミットしただけでは起動しない。
 
-- GitHub-hosted runnerの隔離されたPython仮想環境に本アプリとpip-auditをインストール。
+- GitHub-hosted runnerの隔離されたPython仮想環境でpipを更新し、`pyproject.toml` の通常依存と `deps` 追加依存をインストールして `pip check` を実行する。公開パッケージとしての本リポジトリ自身はインストールせず、チェックアウトのソースからCLIを実行する。
 - pip-auditには `--allow-network` を明示し、インストール済みPythonライブラリ名とバージョンを外部サービスに照会。
-  監査ツール自身の依存も含むCI環境であり、本番環境の完全な依存証拠ではない。
+  監査ツール自身の第三者依存も含むCI環境であり、チェックアウト本体は静的ソース検査対象（外部パッケージの照会対象外）。本番環境の完全な依存証拠ではない。すべてのインストール済み第三者分布を照会し、skipや脆弱性の除外は行わない。
 - CISAの公開KEV JSONをHTTPSで取得。公式URLが失敗した場合はCISA公式GitHubミラーを使用する。架空データへの切替は行わない。
 - チェックアウト済みソースのみを許可対象とし、Secret Scanner、Permission Scanner、依存関係とKEV照合を実行。
 - ActionsのJob summaryに判定件数を表示。Artifactsの `jun-security-audit` に
@@ -362,6 +362,7 @@ CI失敗によってPRのマージを強制的に止めるには管理者が必�
 
 ```bash
 python -m unittest discover -s tests -p test_ci_audit.py -v
+python -m unittest discover -s tests -p test_ci_install_dependencies.py -v
 ```
 
 ## 結果の読み方
