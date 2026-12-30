@@ -155,7 +155,24 @@ jun-audit monitor --root ~/Desktop --history ~/.config/jun-security-auditor/hist
 
 ### 検証状況
 
-履歴・差分・定期監視・認証・範囲変更/通信失敗時の扱いについて追加unittest 10件成功。ローカルで実行可能なunittestは70件中69成功・CVSS実ライブラリなしで1skip。pytest未導入によりpytest依存の既存モジュールはローカルで未実行。JS構文チェック・Pythonコンパイル成功。CIで全pytestを実行する。実OSVを使った定期監視、macOSブラウザ表示、実PDF生成・印刷レイアウトは未検証（この環境ではChromiumの実体がない）。履歴の暗号化、通知配信・常駐サービス、過去の完全レポート再構築、SASTは未実装。
+履歴・差分・定期監視・認証・範囲変更/通信失敗時の扱いについて追加unittest 10件成功。ローカルで実行可能なunittestは70件中69成功・CVSS実ライブラリなしで1skip。pytest未導入によりpytest依存の既存モジュールはローカルで未実行。JS構文チェック・Pythonコンパイル成功。GitHub Actionsのpush/PRでTests・Security auditがすべて成功。PRのPython 3.11/3.12各102テスト成功（各1警告）。実機検証の範囲は以下を参照。履歴の暗号化、通知配信・常駐サービス、過去の完全レポート再構築、SASTは未実装。
+
+### 実機検証 / Owner-operated macOS validation (2026-12-30)
+
+所有者提供のダッシュボード画面とターミナル出力に基づく手動確認（独立再現・生のSQLite/OSV応答の検証ではない）。
+
+| 項目 | 観測された結果 |
+|---|---|
+| 通常診断履歴 | 8記録、初回基準と以後の差分0を表示。各回PASS 2 / WARNING 0 / DANGER 0 / 未検証9 |
+| オンライン依存検査履歴 | 2記録、初回基準を通常診断と分離。各回DANGER 24 / 未検証1、再検査の新規一致・構成差分とも0 |
+| monitor起動 | 15分間隔を指定して起動、初回診断の出力と基準保存を確認。PASS 1 / WARNING 0 / DANGER 0 / 未検証0 |
+
+DANGERは所見件数であり、固有CVE数ではない。初回監視の `comparison_complete: false` は基準記録がないことに対応する。非一致は安全性を保証しない。通常診断とオンライン診断の結果を直接比較しない。
+
+**English:** Owner-provided macOS screenshots show eight standard scan records and two online dependency scan records, separate per-mode baselines and an unchanged comparison. The monitor command started with a 15-minute interval and saved its initial baseline. This is evidence of the initial real-world workflow, not a verification of subsequent scheduled execution or actual new advisory alerts.
+
+**未確認:** 第2回以降の自動実行ログ、正の新規一致通知、バージョン変化時の実機差分、実PDF生成とレイアウト、自動ブラウザE2Eは未確認。スクリーンショットや端末の生ログは公開しない。
+
 
 ## v0.4.0: リスク評価・優先順位
 
