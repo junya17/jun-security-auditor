@@ -1,0 +1,68 @@
+name: Security audit
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+# No write token, repository secrets, or pull_request_target.
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Install third-party dependencies in isolated environment
+        run: |
+          python -m venv "$RUNNER_TEMP/jun-audit-venv"
+          # Upgrade the venv installer before installing project dependencies.
+          "$RUNNER_TEMP/jun-audit-venv/bin/python" -m pip install --upgrade 'pip>=26.2'
+          "$RUNNER_TEMP/jun-audit-venv/bin/python" -m pip --version
+          # Install the runtime and audit dependencies declared in pyproject.toml.
+          # The checkout itself is scanned as source, not as a published package.
+          "$RUNNER_TEMP/jun-audit-venv/bin/python" scripts/ci_install_dependencies.py
+          "$RUNNER_TEMP/jun-audit-venv/bin/python" -m pip check
+          mkdir -p "$RUNNER_TEMP/jun-evidence" "$RUNNER_TEMP/jun-results"
+      - name: Collect Python vulnerability evidence (network enabled)
+        run: |
+          set +e
+          "$RUNNER_TEMP/jun-audit-venv/bin/python" -m jun_security_auditor dependency-audit --allow-network --output "$RUNNER_TEMP/jun-evidence/dependencies.json"
+          code=$?
+          set -e
+          case "$code" in
+            0|1|2) echo "Dependency evidence collected (status $code)." ;;
+            *) echo "::warning::Dependency evidence unavailable; the audit gate will fail." ;;
+          esac
+      - name: Download public CISA KEV catalog
+        run: |
+          dest="$RUNNER_TEMP/jun-evidence/kev.json"
+          if curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 60 --max-filesize 16777216 --output "$dest.tmp" https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json ||
+             curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 60 --max-filesize 16777216 --output "$dest.tmp" https://raw.githubusercontent.com/cisagov/kev-data/develop/known_exploited_vulnerabilities.json; then
+            mv "$dest.tmp" "$dest"
+          else
+            rm -f "$dest.tmp"
+            echo "::warning::KEV catalog unavailable; the audit gate will fail."
+          fi
+      - name: Audit checkout and create SBOM
+        run: |
+          "$RUNNER_TEMP/jun-audit-venv/bin/python" scripts/ci_audit.py \
+            --source "$GITHUB_WORKSPACE" \
+            --evidence "$RUNNER_TEMP/jun-evidence" \
+            --output "$RUNNER_TEMP/jun-results" \
+            --summary "$GITHUB_STEP_SUMMARY"
+      - name: Upload redacted results even when audit gate fails
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: jun-security-audit
+          path: |
+            ${{ runner.temp }}/jun-results/audit.json
+            ${{ runner.temp }}/jun-results/sbom.json
+          if-no-files-found: warn
+          retention-days: 7

@@ -1,8 +1,35 @@
-# jun-security-auditor v0.1.0
+# jun-security-auditor v0.2.0
 
 AIで開発したWebアプリを自分で診断するための、防御側の研究プロトタイプ。
 Python 3.11+ / FastAPI / pytest。攻撃・クローリング・認証情報の送信は行わない。
 **所有者自身または明示的に許可された対象専用。診断結果は安全性の保証ではない。**
+
+## 実機検証事例 / Real-world validation (2026-12-30)
+
+**ローカルPythonアプリの依存関係を監査し、更新・再検査でOSV一致件数を23件から0件へ低減。**
+
+macOS上の所有者の住宅資材データ閲覧アプリを、Webダッシュボードから検査した事例。
+以下は所有者が提供した実機画面の記録に基づく（生のOSV応答やJSONレポートの独立検証は未実施）。
+
+1. 固定依存ファイルから2パッケージを検出して照会。
+2. 仮想環境のメタデータ自動検出で、依存ファイルに未記載の `pip` と `setuptools` を含む4パッケージを発見。
+3. OSV照会で23件のアドバイザリID一致を報告。集計カードは個別一致23件＋要約1件でDANGER 24。
+4. 所有者が対象の仮想環境内で `pip` と `setuptools` を更新。
+5. 再検査で4/4件の照会完了、OSV一致0件、DANGER 0、未検証0を画面上で確認。
+
+| パッケージ | 更新前 | 更新後 | OSV一致（前 → 後） |
+|---|---|---|---:|
+| et-xmlfile | 2.0.0 | 2.0.0 | 0 → 0 |
+| openpyxl | 3.1.5 | 3.1.5 | 0 → 0 |
+| pip | 23.2.1 | 26.3.1 | 14 → 0 |
+| setuptools | 65.5.0 | 84.2.1 | 9 → 0 |
+| **合計** | | | **23 → 0** |
+
+**技術的成果:** 実環境のパッケージ資産の把握、既知脆弱性との照合、修正、再検査という脆弱性管理サイクルを実践。仮想環境の自動検出とブラウザの一覧表示も確認した。
+
+**検証の限界:** 一致件数はパッケージとアドバイザリIDの組であり、重複のないCVE件数ではない。CVSS、実際の悪用可能性、KEV、アプリ全体の安全性、更新後の機能回帰はこの事例では評価していない。時点依存の観測結果であり、自動ブラウザE2Eや独立した再現試験ではない。
+
+**English:** In an owner-operated macOS test, automatic virtual-environment inventory discovered four Python distributions, including two previously omitted by the requirements file. OSV returned 23 package–advisory ID matches before remediation and zero after upgrading pip and setuptools. This demonstrates a practical inventory–detect–remediate–rescan workflow; it does not establish that the application is vulnerability-free.
 
 ## 何を検査するか
 
@@ -15,9 +42,12 @@ Python 3.11+ / FastAPI / pytest。攻撃・クローリング・認証情報の�
 | HTTPヘッダー | HSTS、nosniff、Referrer-Policy、Permissions-Policyの有無・基本形、フレーム制御の手掛かり | 実効設定の完全な解析は行わない |
 | CORS | 通常HEAD応答に含まれるヘッダーの観察 | Origin反射、OPTIONS、資格情報付きリクエストなどの能動テストはしない |
 | Secrets | 限定したテキストファイルから秘密鍵形式、APIキー等の候補を抽出 | 正規表現。誤検出・見逃しあり。Git履歴・バイナリ・難読化・全ファイルは未検査 |
-| Dependencies | pip-audit JSONを取り込み、既知の脆弱性ID・修正版を表示。CLIで実環境レポート取得も可 | PyPI系Pythonパッケージのみ。情報鮮度・対象環境との一致は利用者が確認 |
+| Dependencies | pip-audit JSON・CVE別名・修正版、固定バージョン一覧、任意のOSVオンライン照会と仮想環境検出 | 通常診断は取得済み証拠に依存。OSVは完全固定バージョンのID一致のみ（詳細は後述） |
+| SBOM | CycloneDX 1.6 JSON、PURL、重複排除、情報源・限界を記録 | 部品一覧のみ、完全な依存関係グラフやライセンス検査は未実装 |
+| CISA KEV | ローカル公式カタログとのCVE・別名照合、悪用確認済み候補をdangerに分類 | カタログの真正性・鮮度、レポートの対象環境との一致は利用者が確認 |
+| Permissions | world-writable、setuid/setgid、秘密候補ファイルのモード、DockerfileのUSER、GitHub Actions token permissions | 静的ヒューリスティック。実行時権限・ACL・組織設定は未検査 |
 
-**診断は匿名HEAD 1回。** 2xx以外の応答はヘッダー診断未検証とする。
+**URL診断は匿名HEAD 1回。** 2xx以外の応答はヘッダー診断未検証とする。
 秘密情報の中身、Cookieの値、認証ヘッダー、HTTP本文は結果に出さない。
 検査元のネットワークからの観測に限る。
 
@@ -76,6 +106,7 @@ HTTPサーバーは動作確認用であり、本番向けではない。例のd
 ```
 
 URL、source、dependency_reportはそれぞれ任意（少なくとも1つ必要）。
+任意の kev_catalog にローカルKEV JSONを指定できる。
 ローカル実験用に loopback: true を明示すると、ループバックアドレスだけを許可する。
 通常は公開ユニキャストIPのみを許可し、プライベート、リンクローカル、マルチキャスト等は拒否。
 DNS応答を全件検査し、許可済みIPに直接接続する。プロキシ・リダイレクト・URL資格情報・
@@ -88,6 +119,76 @@ jun-audit scan --scope scope.local.json my-app --json
 
 終了コード: 0 = 検査済み項目で警告・危険・未検証なし、1 = 危険、2 = 警告または未検証、
 3 = 実行/設定エラー。CLI引数不正はargparseの2。
+
+
+## ローカルWebダッシュボード
+
+ターミナルで、プロジェクトとレポートを置いている許可ディレクトリを指定して起動する。
+たとえば本リポジトリと他のプロジェクトが同じ親ディレクトリにある場合:
+
+```bash
+jun-audit dashboard --root ..
+```
+
+ブラウザで [http://127.0.0.1:8767/dashboard](http://127.0.0.1:8767/dashboard) を開き、
+ターミナルに一度表示されたランダムなセッショントークンを入力する。
+対象名、URLまたは許可ディレクトリからの相対ソースパスを入力し、
+対象の所有権または明示的な検査許可を確認して登録する。
+登録された対象を選び、診断を開始する。結果はPASS/WARNING/DANGER/未検証別に表示し、
+診断JSON・CycloneDX SBOMをブラウザから保存できる。
+通常の依存検査とKEV照合には取得済みJSONファイルを許可ディレクトリ内に置いて指定する。
+ダッシュボード自体はpip-auditやカタログ取得を実行しない。
+
+### オンライン依存ライブラリ検査（任意）
+
+1. 許可済み対象を選択し、**依存ライブラリをオンライン検査** を押す。
+2. パッケージ名・バージョン・エコシステム（非公開パッケージ名を含む可能性あり）の外部送信を確認して許可する。
+3. [OSV](https://google.github.io/osv.dev/post-v1-querybatch/) の固定HTTPS APIへ照会し、別の診断結果として表示・JSON保存する。
+
+- 対応: ルートの単純な完全固定 `requirements.txt`、npm `package-lock.json` v2/v3、登録済みpip-audit JSON、およびソース直下のPython仮想環境（`.venv`、`venv`、`env`）。
+- 仮想環境は `pyvenv.cfg` と `lib/python3.x/site-packages/*.dist-info/METADATA` の宣言情報から検出する（macOS/LinuxのPOSIX対応環境）。空の `requirements.txt` でも検出できる。対象のPython、pip、パッケージ、.pthを実行しない。
+- 仮想環境ごとにシンボリックリンクを辿らず、記述子相対でフォルダを開き、メタデータのハードリンク・不正形式・直接URL/編集可能インストールを除外する。上限は500ディストリビューション、ヘッダー128 KiB、ディレクトリ項目1万、Pythonディレクトリ20。環境が複数、バージョンが不一致、グローバルパッケージが有効な可能性がある場合は未検証を併記する。従来のTOCTOU制限は残る。
+- 検査結果の「ライブラリ一覧」およびJSONの `components` に、最大200個の名前・バージョン・エコシステム・検出元・照会状態・一致件数を表示する。照会失敗時は未検証、一致件数は不明。固定依存ファイルと仮想環境は重複排除して照会する。
+- 仮想環境のメタデータは実際の使用・配備・パッケージの真正性を保証しない。プロジェクト外の環境、非標準レイアウト、従来型egg、直接URL、編集可能パッケージ、システム全体のパッケージは網羅しない。通常診断・SBOMの既存機能は変更しない。
+- ソースコード、ファイルパス、認証トークン、URL、ロックファイル全体は送らない。プロジェクトを実行・インストールしない。
+- 1回200個の重複排除したバージョン情報まで。OSV照会は15秒のソケットタイムアウト、2 MiBの応答上限、リダイレクト禁止。追加ページは取得せず未検証を表示する。
+- 一致はDANGER（既知脆弱性の一致であり、CVSSや実際の悪用可能性を評価したものではない）。未固定バージョン、未対応形式、通信失敗、上限超過は未検証。PASSは照会した識別子にOSVの一致がないことのみ示す。
+- 推移依存関係の解決、修正版の自動選定、CVSS・CVE別名・CISA KEVのオンライン照合は対象外。
+- 通常診断・SBOM生成からOSVに自動送信しない。毎回の明示同意、同一Origin、Bearer認証、許可root再確認が必要。通常APIの読み取り専用モードでは無効。
+- OSV応答を模擬した8件と仮想環境検出の8件の追加テストを実施。従来のオンライン検査については利用者のmacOSで2件の照会成功が画面上で報告された。仮想環境自動検出・一覧表示・実OSV連携は所有者のmacOS画面で手動確認済み（上記実機事例）。自動ブラウザE2Eおよび独立した実機再現試験は未検証。
+
+```bash
+python -m unittest discover -s tests -p test_online.py -v
+python -m unittest discover -s tests -p test_venv_inventory.py -v
+```
+
+設定は既定で `~/.config/jun-security-auditor/scope.json` を作成し、登録時に保存する。
+既存設定ファイルを利用するには `--scope /path/to/scope.local.json`、ポート変更には `--port 8768`。
+既存のパス指定も許可ディレクトリ内に存在する必要がある。
+従来の `app_factory` 起動は読み取り専用で、ダッシュボードの対象登録は無効。
+
+安全上の設計:
+
+- 127.0.0.1のみで待受け、プロキシヘッダーとアクセスログを無効化。
+  ネットワーク公開やリバースプロキシ経由の公開をしない。
+- トークンをURL、Cookie、localStorageに保存しない。ページを閉じたら再入力する。
+- 既存のBearer認証、Host検査、許可対象IDのみの診断、IPアドレス検証・loopback許可を維持。
+  新規登録とオンライン依存検査は同一Origin、JSON、入力サイズ上限と明示的な許可確認を要求する。
+- ファイルは起動時に選んだroot内の存在する相対パスのみ登録可能。
+  シンボリックリンクのroot外参照を拒否し、検査直前にも範囲を再確認する。
+  同一ユーザーによる並行変更に対する完全なTOCTOU対策ではない。
+- 設定への追加は既存IDの上書きを拒否し、外部変更を検知したら再起動を要求する。
+  原子的に保存するが、単一プロセス・単一利用者を前提とする。複数プロセスで同じ設定を編集しない。
+- フロントエンドは同梱したHTML/CSS/JSだけで動作し、外部CDNや外部画像を利用しない。
+  CSP、no-store、フレーム埋込み拒否、テキストDOM描画を使用する。
+
+追加・診断・SBOM出力に対応。ブラウザからの登録編集・削除、認証付き検査、複数利用者、
+実行中のキャンセル、自動ブラウザE2E検証は未実装/未検証。ローカルでは追加のAPI/登録テスト9件、既存の追加unittest17件、JavaScript構文チェック、wheelの静的ファイル同梱、ループバックHTTP実通信での登録・診断・SBOM取得を確認済み。ブラウザE2Eは実行環境にChromiumの実体がないため完了していない。
+検出結果・SBOMにはファイル位置やライブラリ名が含まれるため、外部共有前に確認する。
+
+```bash
+python -m unittest discover -s tests -p test_dashboard.py -v
+```
 
 ## FastAPI（ローカル専用）
 
@@ -114,7 +215,7 @@ Swagger UI: http://127.0.0.1:8767/docs
 | GET /v1/targets | Bearer | 登録済みID |
 | POST /v1/audit/{target_id} | Bearer | 許可された1件を検査 |
 
-APIでは任意URL/ファイルパスを受け付けない。リクエスト本文を対象指定に使用しない。
+通常の診断APIでは任意URL/ファイルパスを受け付けない。リクエスト本文を対象指定に使用しない。別途、明示的に有効化されたローカルダッシュボードの登録APIだけが新しい許可対象を追加する。
 トークンなし(401)、未知ID(404)、未設定(503)、同一プロセスで同時診断中(429)を拒否。
 Host制限あり、CORSを有効にしていない。単一ワーカー、ループバック起動専用。
 APIをインターネットやLANに公開しない。管理者のみ設定ファイルを編集できるようにする。
@@ -138,8 +239,131 @@ jun-audit dependency-audit --allow-network --output my-app-audit.json
 このコマンドはネットワーク利用を明示的に許可した場合だけ起動し、パッケージ名・バージョンを
 脆弱性情報サービスに送信しうる。既存出力を上書きしない。外部サービスの失敗時は成功扱いにしない。
 結果のJSONパスをscopeのdependency_reportに指定すればCLI/API両方で同じ評価ができる。
-APIから外部問い合わせやpip実行は行わない。今回のテストは架空JSONを使用し、
+APIから依存情報サービスへの問い合わせやpip実行は行わない（既存の許可済みURLへのHEADは行う）。今回のテストは架空JSONを使用し、
 実際の外部脆弱性データベースへの問い合わせは実行していない。
+
+
+## v0.2.0: サプライチェーン検査の使い方
+
+新機能は既存の許可済み対象の `scan` とAPIで動作する。SBOM生成はCLI専用。
+診断中に外部コードの実行、パッケージインストール、依存関係の解決は行わない。
+
+1. 対象アプリの仮想環境で既存の `dependency-audit --allow-network` を実行するか、pip-audit JSONを取得する。
+   外部サービスにライブラリ名・バージョンを送る可能性があるため明示的な許可が必要。
+2. CISAの[公式KEVカタログ](https://www.cisa.gov/known-exploited-vulnerabilities-catalog)からJSONを取得する。
+   例えば次のコマンドは公開カタログだけを取得する（利用者が手動で実行）。
+   
+   ```bash
+   curl --fail --show-error --location --max-time 60 \
+     https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json \
+     --output kev.json
+   ```
+
+3. scope.local.json に許可された対象を登録する。
+
+   ```json
+   {
+     "targets": {
+       "my-app": {
+         "authorized": true,
+         "source": "../my-app",
+         "dependency_report": "my-app-audit.json",
+         "kev_catalog": "kev.json"
+       }
+     }
+   }
+   ```
+
+4. 診断とSBOM出力を実行する。
+
+   ```bash
+   jun-audit scan --scope scope.local.json my-app --json
+   jun-audit sbom --scope scope.local.json my-app --output my-app.sbom.json
+   ```
+
+SBOMは既存ファイルを上書きしない。部品ゼロでは終了コード2、ファイル書き込み失敗や設定エラーは3、
+部品が存在して書き込みに成功したら0。ただし0は完全な棚卸しを保証しない。
+SBOMには依存名・バージョンが含まれるので公開前に内容を確認する。
+
+### 対応範囲と判定
+
+- Python: pip-auditのJSONに含まれる実環境の部品、CVE/別名、修正版を読み込む。
+  ルートの単純な `requirements.txt` の `name==version` と照合する。
+  不一致・未監査の固定バージョン、範囲指定・マーカー・URL・ハッシュ・include等はunverifiedとして扱う。
+  pyproject.tomlや他のロックファイルから依存解決することはしない。
+- npm: ルートのpackage-lock.json v2/v3のpackagesからバージョン付き部品を抽出する。
+  ワークスペース・リンク等は一部対象外。npmの脆弱性照会は未実装なのでunverified。
+- SBOM: [CycloneDX 1.6 JSON仕様](https://cyclonedx.org/schema/bom-1.6.schema.json)に沿ったコンポーネント一覧を生成する。
+  依存関係グラフ、ライセンス、ハッシュ、完全性の保証は未実装。
+- KEV: pip-audit脆弱性IDまたはCVE別名を公式カタログのcveIDに完全一致で照合する。
+  一致はdanger。カタログ欠落・形式不正、CVEなしの脆弱性、スキップ項目、発行日が未来または7日超の場合は、
+  一致なしでもunverified。7日閾値は本ツールの保守的な設計でありCISA公式基準ではない。
+  カタログの取得元・真正性・レポート鮮度は自動保証しない。KEV非掲載は安全を意味しない。
+- Permission Scanner: 500件を上限とするファイルモードの検査と、Dockerfileの最終ステージUSER・
+  GitHub Actionsの明示的permissions（workflow/job）の静的チェック。
+  root指定、write-all、write scopeなどを警告する。必要な正当権限もあるため手動確認する。
+  継承ユーザー・デフォルト権限が明示されない場合、解析不能なYAMLなどはunverified。
+  Docker Compose、Kubernetes、IAM、ACL、実行時設定や複雑なDockerfile/YAMLは網羅しない。
+- ソースは信頼されたローカルディレクトリ前提。既存のファイルサイズ・対象上限・読み取り専用設計を維持する。
+  シンボリックリンクを辿らないが、並行変更への完全な対策は未実装。
+- 新規検出ルールは形式ベースの候補で、秘密情報の有効性は確認しない。
+  外部送信、資格情報の試行、秘密値の表示、Git履歴検査は行わない。
+
+### v0.2.0の検証
+
+追加テスト（架空の依存情報・CVE・カタログ・設定）:
+
+```bash
+python -m unittest discover -s tests -p test_supply_chain.py -v
+python -m pytest -q
+```
+
+ローカル環境では新規unittest 11件成功、Pythonコンパイル成功。
+pytest未導入・パッケージ取得不可のため既存pytest全体のローカル再実行は未確認。
+GitHub Actionsでは既存テストと新規テストをPython 3.11/3.12で実行する構成。
+実際のCISAデータ取得・外部脆弱性サービス接続・CycloneDX公式スキーマによる機械検証は未実施。
+新規テストのCVEは架空であり、実際の悪用や製品脆弱性の主張ではない。
+
+## GitHub Actionsで自動セキュリティ検査
+
+このリポジトリでは `push`（GitHubにコミットを送信）、`pull_request`、
+手動実行で `.github/workflows/security-audit.yml` が起動する。
+ローカルでコミットしただけでは起動しない。
+
+- GitHub-hosted runnerの隔離されたPython仮想環境でpipを更新し、`pyproject.toml` の通常依存と `deps` 追加依存をインストールして `pip check` を実行する。公開パッケージとしての本リポジトリ自身はインストールせず、チェックアウトのソースからCLIを実行する。
+- pip-auditには `--allow-network` を明示し、インストール済みPythonライブラリ名とバージョンを外部サービスに照会。
+  監査ツール自身の第三者依存も含むCI環境であり、チェックアウト本体は静的ソース検査対象（外部パッケージの照会対象外）。本番環境の完全な依存証拠ではない。すべてのインストール済み第三者分布を照会し、skipや脆弱性の除外は行わない。
+- CISAの公開KEV JSONをHTTPSで取得。公式URLが失敗した場合はCISA公式GitHubミラーを使用する。架空データへの切替は行わない。
+- チェックアウト済みソースのみを許可対象とし、Secret Scanner、Permission Scanner、依存関係とKEV照合を実行。
+- ActionsのJob summaryに判定件数を表示。Artifactsの `jun-security-audit` に
+  `audit.json` と `sbom.json` を7日間保存する。生のdependencyレポート、KEVカタログ、スコープ設定は公開しない。
+  ファイル名や部品名自体が機密の場合もあるので、他リポジトリに転用する際は artifact のアクセス範囲を確認する。
+
+CIゲート（ジョブの成功・失敗を決める条件）:
+
+| 状態 | CI |
+|---|---|
+| danger（脆弱性、KEV一致など） | 失敗 |
+| 依存レポート/KEVが欠落、不正、鮮度基準外など未検証 | 失敗 |
+| 診断・SBOM実行エラー | 失敗 |
+| その他のwarning/unverified | レビューが必要と表示、ジョブは成功 |
+| 設定済み項目すべてpass | 成功 |
+
+URLを登録していないためHTTP/TLSなどは今回の自動検査では意図的に未検証となる。
+秘密候補・過剰権限は誤検出があり、警告として手動確認する。CIの成功は安全性保証ではない。
+PRコードをCIで実行するため、信頼済みコードによる独立した証明ではない。
+書き込みトークン、保存済み認証情報、リポジトリシークレット、pull_request_targetは利用しない。
+新規workflowは参照時点のActions commit SHAに固定する。今後は更新時に検証する。
+
+自動診断はこのリポジトリのみ設定済み。他リポジトリへの展開や必須チェック設定（ブランチ保護/ルールセット）は未実施。
+CI失敗によってPRのマージを強制的に止めるには管理者が必須ステータスチェックとして設定する。
+
+ローカルの追加テスト（外部サービス不要）:
+
+```bash
+python -m unittest discover -s tests -p test_ci_audit.py -v
+python -m unittest discover -s tests -p test_ci_install_dependencies.py -v
+```
 
 ## 結果の読み方
 
@@ -173,9 +397,9 @@ engine.py: CLI/API共通。model.py: 所見と結果スキーマ。
 ソーススキャンは対象拡張子、最大500候補/ディレクトリ、1ファイル512KiB、候補100件。
 .git、node_modules、ビルドディレクトリ、仮想環境等を除外。シンボリックリンクを辿らない
 （信頼されたローカルディレクトリを前提とし、並行変更によるディレクトリTOCTOU対策は未完成）。
-秘密候補の位置のみ表示。ファイル名自体に秘密情報を含めないこと。
+秘密候補の位置のみ表示。v0.2ではOpenAI形式、Slack形式、Bearer、引用符なしの環境変数代入も候補とする。ファイル名自体に秘密情報を含めないこと。
 ネットワークのソケットタイムアウトは5秒/操作。DNSや低速応答の総実行時間保証は未実装。
-強制終了・分散レート制限・監査ログ・認証済み診断・ブラウザ診断・JS依存診断・AI解析は未実装。
+強制終了・分散レート制限・監査ログ・認証済み診断・ブラウザ診断・JS脆弱性診断・AI解析は未実装。
 
 ## 既存GitHubプロジェクトとの関係（2026-12-28）
 
