@@ -19,6 +19,7 @@ class OnlineConsent(BaseModel):
     model_config = ConfigDict(extra="forbid")
     allow_network: StrictBool
     include_details: StrictBool = False
+    include_kev: StrictBool = False
 
 
 def create_app(targets: dict[str, Target] | None=None, token: str | None=None,
@@ -26,7 +27,7 @@ def create_app(targets: dict[str, Target] | None=None, token: str | None=None,
     config=os.environ.get("JUN_AUDIT_SCOPE")
     targets=registry.targets if registry is not None else (targets if targets is not None else (load_scope(Path(config)) if config else {}))
     token=token if token is not None else os.environ.get("JUN_AUDIT_TOKEN","")
-    app=FastAPI(title="jun-security-auditor",version="0.3.0")
+    app=FastAPI(title="jun-security-auditor",version="0.4.0")
     app.add_middleware(TrustedHostMiddleware,allowed_hosts=["localhost","127.0.0.1","[::1]"])
     gate=threading.Lock()
 
@@ -136,6 +137,8 @@ def create_app(targets: dict[str, Target] | None=None, token: str | None=None,
         same_origin(request,required=True)
         if registry is None or not data.allow_network:
             raise HTTPException(403,"Dashboard and explicit network consent required")
+        if data.include_kev and not data.include_details:
+            raise HTTPException(422,"KEV requires advisory details")
         if target_id not in targets:
             raise HTTPException(404,"Target not authorized in local scope")
         if not gate.acquire(blocking=False):
@@ -146,7 +149,7 @@ def create_app(targets: dict[str, Target] | None=None, token: str | None=None,
                 registry.authorize_paths(target)
             except (OSError, ValueError, RuntimeError):
                 raise HTTPException(403,"Configured path is unavailable or outside approved root")
-            return online_audit(target_id,target,include_details=data.include_details)
+            return online_audit(target_id,target,include_details=data.include_details,include_kev=data.include_kev)
         finally:
             gate.release()
 

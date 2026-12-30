@@ -28,6 +28,7 @@
       <select id="target"></select>
       <button id="scan" class="wide">診断を開始</button>
       <label class="check"><input type="checkbox" id="include-details" checked> 脆弱性の詳細も取得（OSV）</label>
+      <label class="check"><input type="checkbox" id="include-kev" checked> CISA KEVで悪用確認情報を照合</label>
       <button id="online" class="secondary wide">依存ライブラリをオンライン検査</button>
       <button id="sbom" class="secondary wide">SBOMを保存</button>
       <hr>
@@ -62,6 +63,11 @@
       <section class="panel" id="component-panel" hidden>
         <h2>ライブラリ一覧</h2><p id="component-summary"></p>
         <div class="component-scroll"><table class="component-table"><thead><tr><th scope="col">名前 / 種類</th><th scope="col">バージョン</th><th scope="col">検出元</th><th scope="col">判定</th></tr></thead><tbody id="components"></tbody></table></div>
+      </section>
+      <section class="panel" id="risk-panel" hidden>
+        <h2>修正優先順位</h2><p id="risk-summary"></p>
+        <div class="component-scroll"><table class="component-table"><thead><tr><th scope="col">優先度 / 対象</th><th scope="col">CVSS基本値</th><th scope="col">CVE / OSV ID</th><th scope="col">KEV</th></tr></thead><tbody id="risk-groups"></tbody></table></div>
+        <p>優先順位は暫定評価です。CVSSは深刻度であり、実際の悪用可能性や安全性を保証しません。</p>
       </section>
       <section class="panel" id="advisory-panel" hidden>
         <h2>脆弱性の詳細情報</h2><p id="advisory-summary"></p>
