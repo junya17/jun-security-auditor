@@ -4,6 +4,33 @@ AIで開発したWebアプリを自分で診断するための、防御側の研
 Python 3.11+ / FastAPI / pytest。攻撃・クローリング・認証情報の送信は行わない。
 **所有者自身または明示的に許可された対象専用。診断結果は安全性の保証ではない。**
 
+## 実機検証事例 / Real-world validation (2026-12-30)
+
+**ローカルPythonアプリの依存関係を監査し、更新・再検査でOSV一致件数を23件から0件へ低減。**
+
+macOS上の所有者の住宅資材データ閲覧アプリを、Webダッシュボードから検査した事例。
+以下は所有者が提供した実機画面の記録に基づく（生のOSV応答やJSONレポートの独立検証は未実施）。
+
+1. 固定依存ファイルから2パッケージを検出して照会。
+2. 仮想環境のメタデータ自動検出で、依存ファイルに未記載の `pip` と `setuptools` を含む4パッケージを発見。
+3. OSV照会で23件のアドバイザリID一致を報告。集計カードは個別一致23件＋要約1件でDANGER 24。
+4. 所有者が対象の仮想環境内で `pip` と `setuptools` を更新。
+5. 再検査で4/4件の照会完了、OSV一致0件、DANGER 0、未検証0を画面上で確認。
+
+| パッケージ | 更新前 | 更新後 | OSV一致（前 → 後） |
+|---|---|---|---:|
+| et-xmlfile | 2.0.0 | 2.0.0 | 0 → 0 |
+| openpyxl | 3.1.5 | 3.1.5 | 0 → 0 |
+| pip | 23.2.1 | 26.3.1 | 14 → 0 |
+| setuptools | 65.5.0 | 84.2.1 | 9 → 0 |
+| **合計** | | | **23 → 0** |
+
+**技術的成果:** 実環境のパッケージ資産の把握、既知脆弱性との照合、修正、再検査という脆弱性管理サイクルを実践。仮想環境の自動検出とブラウザの一覧表示も確認した。
+
+**検証の限界:** 一致件数はパッケージとアドバイザリIDの組であり、重複のないCVE件数ではない。CVSS、実際の悪用可能性、KEV、アプリ全体の安全性、更新後の機能回帰はこの事例では評価していない。時点依存の観測結果であり、自動ブラウザE2Eや独立した再現試験ではない。
+
+**English:** In an owner-operated macOS test, automatic virtual-environment inventory discovered four Python distributions, including two previously omitted by the requirements file. OSV returned 23 package–advisory ID matches before remediation and zero after upgrading pip and setuptools. This demonstrates a practical inventory–detect–remediate–rescan workflow; it does not establish that the application is vulnerability-free.
+
 ## 何を検査するか
 
 | 項目 | 実装 | 診断の限界 |
@@ -15,12 +42,12 @@ Python 3.11+ / FastAPI / pytest。攻撃・クローリング・認証情報の�
 | HTTPヘッダー | HSTS、nosniff、Referrer-Policy、Permissions-Policyの有無・基本形、フレーム制御の手掛かり | 実効設定の完全な解析は行わない |
 | CORS | 通常HEAD応答に含まれるヘッダーの観察 | Origin反射、OPTIONS、資格情報付きリクエストなどの能動テストはしない |
 | Secrets | 限定したテキストファイルから秘密鍵形式、APIキー等の候補を抽出 | 正規表現。誤検出・見逃しあり。Git履歴・バイナリ・難読化・全ファイルは未検査 |
-| Dependencies | pip-audit JSON・CVE別名・修正版、固定バージョン一覧との照合 | Python脆弱性はpip-audit証拠に依存。npmは構成情報のみ |
+| Dependencies | pip-audit JSON・CVE別名・修正版、固定バージョン一覧、任意のOSVオンライン照会と仮想環境検出 | 通常診断は取得済み証拠に依存。OSVは完全固定バージョンのID一致のみ（詳細は後述） |
 | SBOM | CycloneDX 1.6 JSON、PURL、重複排除、情報源・限界を記録 | 部品一覧のみ、完全な依存関係グラフやライセンス検査は未実装 |
 | CISA KEV | ローカル公式カタログとのCVE・別名照合、悪用確認済み候補をdangerに分類 | カタログの真正性・鮮度、レポートの対象環境との一致は利用者が確認 |
 | Permissions | world-writable、setuid/setgid、秘密候補ファイルのモード、DockerfileのUSER、GitHub Actions token permissions | 静的ヒューリスティック。実行時権限・ACL・組織設定は未検査 |
 
-**診断は匿名HEAD 1回。** 2xx以外の応答はヘッダー診断未検証とする。
+**URL診断は匿名HEAD 1回。** 2xx以外の応答はヘッダー診断未検証とする。
 秘密情報の中身、Cookieの値、認証ヘッダー、HTTP本文は結果に出さない。
 検査元のネットワークからの観測に限る。
 
@@ -128,7 +155,7 @@ jun-audit dashboard --root ..
 - 一致はDANGER（既知脆弱性の一致であり、CVSSや実際の悪用可能性を評価したものではない）。未固定バージョン、未対応形式、通信失敗、上限超過は未検証。PASSは照会した識別子にOSVの一致がないことのみ示す。
 - 推移依存関係の解決、修正版の自動選定、CVSS・CVE別名・CISA KEVのオンライン照合は対象外。
 - 通常診断・SBOM生成からOSVに自動送信しない。毎回の明示同意、同一Origin、Bearer認証、許可root再確認が必要。通常APIの読み取り専用モードでは無効。
-- OSV応答を模擬した8件と仮想環境検出の8件の追加テストを実施。従来のオンライン検査については利用者のmacOSで2件の照会成功が画面上で報告された。今回の仮想環境自動検出・一覧表示の実macOS/実OSV連携・実ブラウザE2Eは未検証。
+- OSV応答を模擬した8件と仮想環境検出の8件の追加テストを実施。従来のオンライン検査については利用者のmacOSで2件の照会成功が画面上で報告された。仮想環境自動検出・一覧表示・実OSV連携は所有者のmacOS画面で手動確認済み（上記実機事例）。自動ブラウザE2Eおよび独立した実機再現試験は未検証。
 
 ```bash
 python -m unittest discover -s tests -p test_online.py -v
@@ -156,7 +183,7 @@ python -m unittest discover -s tests -p test_venv_inventory.py -v
   CSP、no-store、フレーム埋込み拒否、テキストDOM描画を使用する。
 
 追加・診断・SBOM出力に対応。ブラウザからの登録編集・削除、認証付き検査、複数利用者、
-実行中のキャンセル、実際のブラウザE2E検証は未実装/未検証。ローカルでは追加のAPI/登録テスト9件、既存の追加unittest17件、JavaScript構文チェック、wheelの静的ファイル同梱、ループバックHTTP実通信での登録・診断・SBOM取得を確認済み。ブラウザE2Eは実行環境にChromiumの実体がないため完了していない。
+実行中のキャンセル、自動ブラウザE2E検証は未実装/未検証。ローカルでは追加のAPI/登録テスト9件、既存の追加unittest17件、JavaScript構文チェック、wheelの静的ファイル同梱、ループバックHTTP実通信での登録・診断・SBOM取得を確認済み。ブラウザE2Eは実行環境にChromiumの実体がないため完了していない。
 検出結果・SBOMにはファイル位置やライブラリ名が含まれるため、外部共有前に確認する。
 
 ```bash
