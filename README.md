@@ -129,7 +129,27 @@ jun-audit scan --scope scope.local.json my-app --json
 - CISA KEV照合を明示的に有効にした場合だけ、公開JSONを固定のCISA公式HTTPS URLから取得し、失敗時は[CISA公式GitHubミラー](https://github.com/cisagov/kev-data)へフォールバック。認証情報・パッケージ名・ファイル位置はKEV宛てに送らない。リダイレクト禁止、各応答16 MiB以下、各接続のソケットタイムアウト5秒。カタログ件数・CVE ID・日付（0–7日）検証に失敗すれば未検証。OSV・KEVでの非一致は安全性を証明しない。
 - 一致がなければKEVへの問い合わせは不要。修正優先順位（暫定的な製品内ルール）: P1=KEV一致、P2=CVSS基本値7以上、P3=4以上、P4=4未満、REVIEW=数値未評価。優先順位の実際の決定には配備環境や攻撃可能性の追加確認が必要。詳細未取得、KEV未検証・未選択、スコア不足には暫定表示を付ける。
 - JSONに `risk_groups`（最大1000グループ）と `risk_summary` を追加。通常診断・ローカルKEV・CIゲートと元のOSV件数は変更しない。
-- ローカル新規8テスト中7成功、既存52件成功。実CVSSライブラリがローカルにないため数値計算テスト1件はCIで実行する。実機の新画面・実オンラインKEVは未検証。診断履歴/PDF/SASTは未実装。
+- ローカル新規8テスト中7成功、既存52件成功（CVSSライブラリ未導入のため1件skip）。GitHub ActionsではPython 3.11/3.12ともにcvss 3.6を導入して各92テスト成功（1警告）、Security auditも成功。診断履歴/PDF/SASTは未実装。
+
+### 実機検証 / Risk triage validation (2026-12-30)
+
+所有者のmacOS上で、v0.3.0と同じメタデータ専用の試験ファイルを使用した。古いパッケージを実際にインストールする必要はない。OSV詳細取得・KEV照合を有効にしたダッシュボードの所有者提供画面から、以下を確認した。
+
+| 項目 | 画面で確認した結果 |
+|---|---:|
+| 固定バージョンのOSV照会完了 | 2/2 |
+| pip 23.2.1 / setuptools 65.5.0 の一致ID | 14 / 9 |
+| 元の一致ID件数 | 23 |
+| 明示的な別名統合後のグループ数 | 12 |
+| KEV | 取得済み（カタログ日付 2026-12-29） |
+| 表示例: CVE-2025-47273 / setuptools | P2、CVSS v3 8.8 / v4 8.7 |
+| 表示例: CVE-2023-5752 / pip | P3、CVSS基本値 6.8 |
+
+画面の上位表示例では既知CVEのKEV一致なしを確認した。CVSS基本値の表示、別名統合、P2/P3の優先順位、オンラインKEV取得・照合の実機動作を確認できた。
+
+**English:** In an owner-operated macOS test using metadata only, two exact package identities were queried, producing 23 package–advisory matches and 12 alias groups. The dashboard displayed CVSS base scores, P2/P3 priorities, and a retrieved KEV catalog dated 2026-12-29.
+
+**限界:** 画面による観測であり、生の応答やJSONの独立検証、全12グループの判定精度、実KEV一致時のP1表示、通信失敗時の実機表示、自動ブラウザE2Eは未確認。グループ数はユニークCVE数ではなく、KEV非掲載は安全性を意味しない。スクリーンショットは公開しない。
 
 ## v0.3.0: 脆弱性の詳細分析
 
@@ -179,7 +199,7 @@ jun-audit dashboard --root ..
 登録された対象を選び、診断を開始する。結果はPASS/WARNING/DANGER/未検証別に表示し、
 診断JSON・CycloneDX SBOMをブラウザから保存できる。
 通常の依存検査とKEV照合には取得済みJSONファイルを許可ディレクトリ内に置いて指定する。
-ダッシュボード自体はpip-auditやカタログ取得を実行しない。
+通常診断ではダッシュボード自体はpip-auditやカタログ取得を実行しない。v0.4.0の任意オンラインKEV照合は例外。
 
 ### オンライン依存ライブラリ検査（任意）
 
@@ -281,8 +301,7 @@ jun-audit dependency-audit --allow-network --output my-app-audit.json
 このコマンドはネットワーク利用を明示的に許可した場合だけ起動し、パッケージ名・バージョンを
 脆弱性情報サービスに送信しうる。既存出力を上書きしない。外部サービスの失敗時は成功扱いにしない。
 結果のJSONパスをscopeのdependency_reportに指定すればCLI/API両方で同じ評価ができる。
-APIから依存情報サービスへの問い合わせやpip実行は行わない（既存の許可済みURLへのHEADは行う）。今回のテストは架空JSONを使用し、
-実際の外部脆弱性データベースへの問い合わせは実行していない。
+通常診断APIからは依存情報サービスへの問い合わせやpip実行は行わない（既存の許可済みURLへのHEADは行う）。このローカルJSON取込方式の初期テストは架空JSONを使用した。任意オンライン依存検査の実機検証は上記を参照。
 
 
 ## v0.2.0: サプライチェーン検査の使い方
