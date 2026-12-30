@@ -27,6 +27,7 @@
       <label for="target">登録済み対象</label>
       <select id="target"></select>
       <button id="scan" class="wide">診断を開始</button>
+      <button id="online" class="secondary wide">依存ライブラリをオンライン検査</button>
       <button id="sbom" class="secondary wide">SBOMを保存</button>
       <hr>
       <h2>対象を登録</h2>
@@ -57,7 +58,7 @@
         <select id="filter"><option value="all">すべて</option><option value="danger">DANGER</option><option value="warning">WARNING</option><option value="unverified">未検証</option><option value="pass">PASS</option></select>
         <div id="findings" class="findings"><p class="empty">診断結果がここに表示されます。</p></div>
       </section>
-      <section class="panel"><h2>検査の範囲</h2><p>HTTPS・TLS、HTTPヘッダー、秘密情報候補、ファイル権限、依存関係、KEV照合。</p><p>外部脆弱性サービスの問い合わせはここでは実行しません。依存関係・KEVは取得済みJSONが必要です。安全性を保証するものではありません。</p><ul id="limitations"></ul></section>
+      <section class="panel"><h2>検査の範囲</h2><p>HTTPS・TLS、HTTPヘッダー、秘密情報候補、ファイル権限、依存関係、KEV照合。</p><p>通常診断は外部脆弱性サービスに問い合わせません。オンライン依存検査を選択した場合のみOSVへパッケージ名・バージョンを送信します。KEV照合には取得済みJSONが必要です。安全性を保証するものではありません。</p><ul id="limitations"></ul></section>
     </section>
   </div>
 </div>

@@ -40,7 +40,7 @@ def dependency_evidence(path):
             advisory_cves(v)
     return data
 
-def inventory(source: Path | None, dependency_report: Path | None):
+def inventory(source: Path | None, dependency_report: Path | None, *, online=False):
     """Return versioned component identities and coverage notes; never resolve/install."""
     components = {}
     issues = []
@@ -90,6 +90,10 @@ def inventory(source: Path | None, dependency_report: Path | None):
                     if not isinstance(item, dict) or item.get("link") or "node_modules/" not in location:
                         issues.append("npm workspace/link or unsupported entry skipped.")
                         continue
+                    if online and item.get("resolved") and (not isinstance(item["resolved"], str)
+                            or not item["resolved"].startswith("https://registry.npmjs.org/")):
+                        issues.append("Non-public-registry npm entry skipped.")
+                        continue
                     name = item.get("name") or location.rsplit("node_modules/", 1)[-1]
                     version = item.get("version")
                     if not isinstance(name, str) or not NPM.fullmatch(name) or not isinstance(version, str) or not VERSION.fullmatch(version):
@@ -100,12 +104,16 @@ def inventory(source: Path | None, dependency_report: Path | None):
                 issues.append("package-lock.json invalid or unsupported.")
         if (source / "package.json").exists() and not lock.exists():
             issues.append("package.json without lock: exact npm versions unavailable.")
-        if (source / "pyproject.toml").exists() and not path.exists():
+        if (source / "pyproject.toml").exists() and (online or not path.exists()):
             issues.append("pyproject dependencies not resolved; supply pip-audit report.")
+        if online and any((source / name).exists() for name in
+                          ("uv.lock", "poetry.lock", "Pipfile.lock", "yarn.lock",
+                           "pnpm-lock.yaml", "Cargo.lock", "Gemfile.lock", "go.sum", "Package.resolved")):
+            issues.append("Other lockfile formats are not checked by this online scanner.")
     missing = declared - audited
-    if missing:
+    if missing and not online:
         issues.append(f"{len(missing)} pinned Python identities have no exact version in the supplied audit report.")
-    if any(k[0] == "npm" for k in components):
+    if not online and any(k[0] == "npm" for k in components):
         issues.append("npm inventory only: no npm vulnerability database check.")
     return components, sorted(set(issues))
 

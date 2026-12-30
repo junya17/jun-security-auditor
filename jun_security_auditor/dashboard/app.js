@@ -6,6 +6,7 @@ const notice = (message, error=false) => { byId("notice").textContent = message;
 function controls(){
   const hasTarget = !!byId("target").value;
   byId("scan").disabled = busy || !hasTarget;
+  byId("online").disabled = busy || !hasTarget || !registrationEnabled;
   byId("sbom").disabled = busy || !hasTarget;
   byId("target").disabled = busy;
   byId("logout").disabled = busy;
@@ -51,7 +52,7 @@ function clearReport(){
 function renderReport(){
   if(!report)return;
   for(const status of Object.keys(statuses)) byId(status).textContent=String(report.summary[status]??0);
-  byId("result-title").textContent=String(report.target??byId("target").value)+" · "+String(report.observed_at??"");
+  byId("result-title").textContent=(report.mode==="dependency-online"?"オンライン依存検査 · ":"")+String(report.target??byId("target").value)+" · "+String(report.observed_at??"");
   byId("download").disabled=false;
   const filter=byId("filter").value;
   const list=byId("findings");
@@ -110,7 +111,15 @@ byId("scan").addEventListener("click",()=>operation(async()=>{
   report=await request("/v1/audit/"+encodeURIComponent(byId("target").value),"POST");
   renderReport();notice("診断完了。未検証項目も確認してください。");
 }));
-byId("download").addEventListener("click",()=>{if(report)download(report,"jun-audit-"+byId("target").value+".json");});
+byId("online").addEventListener("click",()=>{
+  if(!window.confirm("OSV (api.osv.dev) にパッケージの種類・名前・バージョンを送信します。非公開パッケージ名も含まれる可能性があります。ソースコード・ファイルパス・認証トークンは送信しません。通信を許可しますか？"))return;
+  operation(async()=>{
+    clearReport();
+    report=await request("/v1/dashboard/dependencies/"+encodeURIComponent(byId("target").value),"POST",{allow_network:true});
+    renderReport();notice("オンライン依存検査完了。未検証項目も確認してください。");
+  });
+});
+byId("download").addEventListener("click",()=>{if(report)download(report,"jun-audit-"+(report.mode==="dependency-online"?"online-":"")+byId("target").value+".json");});
 byId("sbom").addEventListener("click",()=>operation(async()=>{
   const data=await request("/v1/sbom/"+encodeURIComponent(byId("target").value));
   download(data,"jun-sbom-"+byId("target").value+".json");notice("SBOMを生成しました。部品一覧の限界も確認してください。");

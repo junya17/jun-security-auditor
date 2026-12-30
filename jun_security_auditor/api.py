@@ -9,9 +9,16 @@ from .scope import load_scope, Target
 from .engine import audit
 from .registration import Registration, ScopeRegistry, RegistrationConflict
 from .supply_chain import sbom
+from .online import online_audit
+from pydantic import BaseModel, ConfigDict, StrictBool
 
 ASSETS = Path(__file__).parent / "dashboard"
 CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+
+class OnlineConsent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    allow_network: StrictBool
+
 
 def create_app(targets: dict[str, Target] | None=None, token: str | None=None,
                registry: ScopeRegistry | None=None) -> FastAPI:
@@ -25,7 +32,7 @@ def create_app(targets: dict[str, Target] | None=None, token: str | None=None,
     @app.middleware("http")
     async def security_headers(request, call_next):
         response = None
-        if request.method == "POST" and request.url.path == "/v1/dashboard/targets":
+        if request.method == "POST" and (request.url.path == "/v1/dashboard/targets" or request.url.path.startswith("/v1/dashboard/dependencies/")):
             expected = f"{request.url.scheme}://{request.headers.get('host', '')}"
             try:
                 size = int(request.headers.get("content-length", "-1"))
@@ -34,7 +41,7 @@ def create_app(targets: dict[str, Target] | None=None, token: str | None=None,
             if request.headers.get("origin") != expected:
                 response = JSONResponse({"detail":"Cross-origin request denied"},status_code=403)
             elif size < 0 or size > 24576:
-                response = JSONResponse({"detail":"Registration request size invalid"},status_code=413)
+                response = JSONResponse({"detail":"Request size invalid"},status_code=413)
             elif request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
                 response = JSONResponse({"detail":"JSON required"},status_code=415)
         if response is None:
@@ -120,6 +127,25 @@ def create_app(targets: dict[str, Target] | None=None, token: str | None=None,
                 except (OSError, ValueError, RuntimeError):
                     raise HTTPException(403,"Configured path is unavailable or outside approved root")
             return audit(target_id,target)
+        finally:
+            gate.release()
+
+    @app.post("/v1/dashboard/dependencies/{target_id}",dependencies=[Depends(auth)])
+    def online_dependencies(target_id: str, data: OnlineConsent, request: Request):
+        same_origin(request,required=True)
+        if registry is None or not data.allow_network:
+            raise HTTPException(403,"Dashboard and explicit network consent required")
+        if target_id not in targets:
+            raise HTTPException(404,"Target not authorized in local scope")
+        if not gate.acquire(blocking=False):
+            raise HTTPException(429,"Another operation is running")
+        try:
+            target=targets[target_id]
+            try:
+                registry.authorize_paths(target)
+            except (OSError, ValueError, RuntimeError):
+                raise HTTPException(403,"Configured path is unavailable or outside approved root")
+            return online_audit(target_id,target)
         finally:
             gate.release()
 
