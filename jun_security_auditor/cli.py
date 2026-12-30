@@ -33,6 +33,8 @@ def main(argv=None):
     dash.add_argument("--scope",type=Path,default=Path.home()/".config/jun-security-auditor/scope.json")
     dash.add_argument("--port",type=int,default=8767)
     dash.add_argument("--history",type=Path,help="Explicit opt-in private history directory")
+    from .local_ai import MODELS
+    dash.add_argument("--ai-model", choices=MODELS, help="Opt in to generic local Ollama explanations; disable Ollama cloud first")
     monitor=sub.add_parser("monitor",help="Repeat authorized online dependency scans in foreground")
     monitor.add_argument("--root",type=Path,required=True)
     monitor.add_argument("--scope",type=Path,default=Path.home()/".config/jun-security-auditor/scope.json")
@@ -57,7 +59,7 @@ def main(argv=None):
             print(f"Local session token (do not share): {token}",flush=True)
             from .history import HistoryStore
             history=HistoryStore(a.history) if a.history else None
-            uvicorn.run(create_app(token=token,registry=registry,history=history),host="127.0.0.1",port=a.port,proxy_headers=False,access_log=False)
+            uvicorn.run(create_app(token=token,registry=registry,history=history,ai_model=a.ai_model),host="127.0.0.1",port=a.port,proxy_headers=False,access_log=False)
             return 0
         if a.command=="monitor":
             from .registration import ScopeRegistry

@@ -12,10 +12,12 @@ from .registration import Registration, ScopeRegistry, RegistrationConflict
 from .supply_chain import sbom
 from .online import online_audit
 from .sast import scan_source
+from .local_ai import MODELS, TOPICS, explain, LocalAIError
+from . import __version__
 from .history import HistoryStore, scope_key
 from .local import read_regular
 from .registration import MAX_SCOPE
-from pydantic import BaseModel, ConfigDict, StrictBool
+from pydantic import BaseModel, ConfigDict, StrictBool, Field
 
 ASSETS = Path(__file__).parent / "dashboard"
 CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
@@ -27,19 +29,40 @@ class OnlineConsent(BaseModel):
     include_kev: StrictBool = False
 
 
+class AIConsent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    check: str = Field(min_length=1, max_length=64, strict=True)
+    allow_local_ai: StrictBool
+
+
 def create_app(targets: dict[str, Target] | None=None, token: str | None=None,
-               registry: ScopeRegistry | None=None, history: HistoryStore | None=None) -> FastAPI:
+               registry: ScopeRegistry | None=None, history: HistoryStore | None=None,
+               ai_model: str | None=None) -> FastAPI:
     config=os.environ.get("JUN_AUDIT_SCOPE")
     targets=registry.targets if registry is not None else (targets if targets is not None else (load_scope(Path(config)) if config else {}))
     token=token if token is not None else os.environ.get("JUN_AUDIT_TOKEN","")
-    app=FastAPI(title="jun-security-auditor",version="0.6.0")
+    if ai_model is not None and (ai_model not in MODELS or registry is None):
+        raise ValueError("Local AI requires a dashboard and supported local model")
+    app=FastAPI(title="jun-security-auditor",version=__version__)
     app.add_middleware(TrustedHostMiddleware,allowed_hosts=["localhost","127.0.0.1","[::1]"])
     gate=threading.Lock()
+    # Store at most one report selection, not evidence, paths, or generated text.
+    latest_ai_target = None
+    latest_ai_checks = frozenset()
+
+    def remember_ai(target_id=None, result=None):
+        nonlocal latest_ai_target, latest_ai_checks
+        latest_ai_target = target_id if ai_model else None
+        latest_ai_checks = frozenset(
+            f['check'] for f in ((result or {}).get('findings', []))
+            if f['check'] in TOPICS and f['status'] in ('warning', 'danger')
+        ) if ai_model else frozenset()
+        return result
 
     @app.middleware("http")
     async def security_headers(request, call_next):
         response = None
-        if request.method == "POST" and (request.url.path == "/v1/dashboard/targets" or request.url.path.startswith("/v1/dashboard/dependencies/")):
+        if request.method == "POST" and (request.url.path == "/v1/dashboard/targets" or (request.url.path.startswith("/v1/dashboard/dependencies/") or request.url.path.startswith("/v1/dashboard/ai/"))):
             expected = f"{request.url.scheme}://{request.headers.get('host', '')}"
             try:
                 size = int(request.headers.get("content-length", "-1"))
@@ -134,7 +157,8 @@ def create_app(targets: dict[str, Target] | None=None, token: str | None=None,
 
     @app.get("/v1/dashboard/config",dependencies=[Depends(auth)])
     def dashboard_config():
-        return {"registration_enabled":registry is not None,"history_enabled":registry is not None and history is not None}
+        return {"registration_enabled":registry is not None,"history_enabled":registry is not None and history is not None,
+                "ai_model":ai_model,"ai_checks":sorted(TOPICS) if ai_model else []}
 
     @app.post("/v1/dashboard/targets",status_code=201,dependencies=[Depends(auth)])
     def register(data: Registration, request: Request):
@@ -146,6 +170,7 @@ def create_app(targets: dict[str, Target] | None=None, token: str | None=None,
             raise HTTPException(429,"Another operation is running")
         try:
             targets=registry.add(data)
+            remember_ai()
             return {"target":data.target_id}
         except RegistrationConflict:
             raise HTTPException(409,"Target exists or scope changed; restart if externally modified")
@@ -169,7 +194,8 @@ def create_app(targets: dict[str, Target] | None=None, token: str | None=None,
                 except (OSError, ValueError, RuntimeError):
                     raise HTTPException(403,"Configured path is unavailable or outside approved root")
             key = history_key(target_id) if registry is not None and history is not None else None
-            return record_history(key, audit(target_id,target))
+            remember_ai()
+            return remember_ai(target_id, record_history(key, audit(target_id,target)))
         finally:
             gate.release()
 
@@ -191,7 +217,8 @@ def create_app(targets: dict[str, Target] | None=None, token: str | None=None,
             except (OSError, ValueError, RuntimeError):
                 raise HTTPException(403,"Configured path is unavailable or outside approved root")
             key = history_key(target_id) if history is not None else None
-            return record_history(key, online_audit(target_id,target,include_details=data.include_details,include_kev=data.include_kev))
+            remember_ai()
+            return remember_ai(target_id, record_history(key, online_audit(target_id,target,include_details=data.include_details,include_kev=data.include_kev)))
         finally:
             gate.release()
 
@@ -213,7 +240,33 @@ def create_app(targets: dict[str, Target] | None=None, token: str | None=None,
             except (OSError, ValueError, RuntimeError):
                 raise HTTPException(403,"Scope changed or path unavailable")
             key = history_key(target_id) if history is not None else None
-            return record_history(key, scan_source(target_id,target.source))
+            remember_ai()
+            return remember_ai(target_id, record_history(key, scan_source(target_id,target.source)))
+        finally:
+            gate.release()
+
+    @app.post("/v1/dashboard/ai/{target_id}",dependencies=[Depends(auth)])
+    def ai_review(target_id: str, data: AIConsent, request: Request):
+        same_origin(request, required=True)
+        if registry is None or ai_model is None or not data.allow_local_ai:
+            raise HTTPException(403, "Local AI must be enabled and explicitly requested")
+        if target_id not in targets:
+            raise HTTPException(404, "Target not authorized")
+        if not gate.acquire(blocking=False):
+            raise HTTPException(429, "Another operation is running")
+        try:
+            try:
+                if read_regular(registry.path, MAX_SCOPE) != registry.snapshot:
+                    raise ValueError("Scope changed")
+                registry.authorize_paths(targets[target_id])
+            except (OSError, ValueError, RuntimeError):
+                raise HTTPException(403, "Scope changed or path unavailable")
+            if target_id != latest_ai_target or data.check not in latest_ai_checks:
+                raise HTTPException(409, "Run a fresh scan and select an eligible finding")
+            try:
+                return explain(ai_model, data.check)
+            except LocalAIError:
+                raise HTTPException(502, "Local AI unavailable or invalid response")
         finally:
             gate.release()
 
