@@ -1,5 +1,6 @@
 import os
 import secrets
+import sqlite3
 import threading
 from pathlib import Path
 from fastapi import FastAPI, Header, HTTPException, Depends, Request
@@ -10,6 +11,9 @@ from .engine import audit
 from .registration import Registration, ScopeRegistry, RegistrationConflict
 from .supply_chain import sbom
 from .online import online_audit
+from .history import HistoryStore, scope_key
+from .local import read_regular
+from .registration import MAX_SCOPE
 from pydantic import BaseModel, ConfigDict, StrictBool
 
 ASSETS = Path(__file__).parent / "dashboard"
@@ -23,11 +27,11 @@ class OnlineConsent(BaseModel):
 
 
 def create_app(targets: dict[str, Target] | None=None, token: str | None=None,
-               registry: ScopeRegistry | None=None) -> FastAPI:
+               registry: ScopeRegistry | None=None, history: HistoryStore | None=None) -> FastAPI:
     config=os.environ.get("JUN_AUDIT_SCOPE")
     targets=registry.targets if registry is not None else (targets if targets is not None else (load_scope(Path(config)) if config else {}))
     token=token if token is not None else os.environ.get("JUN_AUDIT_TOKEN","")
-    app=FastAPI(title="jun-security-auditor",version="0.4.0")
+    app=FastAPI(title="jun-security-auditor",version="0.5.0")
     app.add_middleware(TrustedHostMiddleware,allowed_hosts=["localhost","127.0.0.1","[::1]"])
     gate=threading.Lock()
 
@@ -68,6 +72,41 @@ def create_app(targets: dict[str, Target] | None=None, token: str | None=None,
         if (required or origin is not None) and origin != expected:
             raise HTTPException(403,"Cross-origin request denied")
 
+    def history_key(target_id):
+        if registry is None or history is None:
+            raise HTTPException(403,"History disabled")
+        if target_id not in targets:
+            raise HTTPException(404,"Target not authorized")
+        try:
+            if read_regular(registry.path, MAX_SCOPE) != registry.snapshot:
+                raise ValueError("Scope changed")
+            registry.authorize_paths(targets[target_id])
+        except (OSError, ValueError, RuntimeError):
+            raise HTTPException(403,"Scope changed or path unavailable")
+        return scope_key(registry, target_id)
+
+    def record_history(key, result):
+        if key is not None:
+            try:
+                result["history_changes"] = history.record(key, result)
+            except (OSError, ValueError, sqlite3.Error):
+                result["history_error"] = True
+        return result
+
+    @app.get("/v1/dashboard/history/{target_id}",dependencies=[Depends(auth)])
+    def scan_history(target_id: str, request: Request):
+        same_origin(request)
+        if not gate.acquire(blocking=False):
+            raise HTTPException(429,"Another operation is running")
+        try:
+            key = history_key(target_id)
+            try:
+                return {"records": history.list(key)}
+            except (OSError, ValueError, sqlite3.Error):
+                raise HTTPException(503,"History unavailable")
+        finally:
+            gate.release()
+
     @app.get("/",include_in_schema=False)
     def home():
         return RedirectResponse("/dashboard")
@@ -94,7 +133,7 @@ def create_app(targets: dict[str, Target] | None=None, token: str | None=None,
 
     @app.get("/v1/dashboard/config",dependencies=[Depends(auth)])
     def dashboard_config():
-        return {"registration_enabled":registry is not None}
+        return {"registration_enabled":registry is not None,"history_enabled":registry is not None and history is not None}
 
     @app.post("/v1/dashboard/targets",status_code=201,dependencies=[Depends(auth)])
     def register(data: Registration, request: Request):
@@ -128,7 +167,8 @@ def create_app(targets: dict[str, Target] | None=None, token: str | None=None,
                     registry.authorize_paths(target)
                 except (OSError, ValueError, RuntimeError):
                     raise HTTPException(403,"Configured path is unavailable or outside approved root")
-            return audit(target_id,target)
+            key = history_key(target_id) if registry is not None and history is not None else None
+            return record_history(key, audit(target_id,target))
         finally:
             gate.release()
 
@@ -149,7 +189,8 @@ def create_app(targets: dict[str, Target] | None=None, token: str | None=None,
                 registry.authorize_paths(target)
             except (OSError, ValueError, RuntimeError):
                 raise HTTPException(403,"Configured path is unavailable or outside approved root")
-            return online_audit(target_id,target,include_details=data.include_details,include_kev=data.include_kev)
+            key = history_key(target_id) if history is not None else None
+            return record_history(key, online_audit(target_id,target,include_details=data.include_details,include_kev=data.include_kev))
         finally:
             gate.release()
 

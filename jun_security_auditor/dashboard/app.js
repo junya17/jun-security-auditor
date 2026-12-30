@@ -1,7 +1,7 @@
 "use strict";
 const byId = id => document.getElementById(id);
 const statuses = {pass:["PASS","good"],warning:["WARNING","warn"],danger:["DANGER","bad"],unverified:["未検証","unknown"]};
-let token = "", report = null, busy = false, registrationEnabled = false;
+let token = "", report = null, busy = false, registrationEnabled = false, historyEnabled = false;
 const notice = (message, error=false) => { byId("notice").textContent = message; byId("notice").classList.toggle("error",error); };
 function controls(){
   const hasTarget = !!byId("target").value;
@@ -12,6 +12,8 @@ function controls(){
   byId("sbom").disabled = busy || !hasTarget;
   byId("target").disabled = busy;
   byId("logout").disabled = busy;
+  byId("history-refresh").disabled = busy || !hasTarget || !historyEnabled;
+  byId("print-report").disabled = busy || !report;
   for(const element of byId("register-form").elements) element.disabled = busy || !registrationEnabled;
 }
 async function request(path, method="GET", body){
@@ -40,6 +42,8 @@ async function refresh(selected){
   if(!data.targets.length){const option=element("option","登録対象なし");option.value="";select.append(option);}
   if(selected && data.targets.includes(selected)) select.value=selected;
   registrationEnabled=config.registration_enabled===true;
+  historyEnabled=config.history_enabled===true;
+  await refreshHistory();
   byId("registration-note").textContent=registrationEnabled?"許可ディレクトリ内の相対パス。URL、ソース、依存JSONのどれか1つ以上を登録。":"読み取り専用モードです。登録するには dashboard コマンドで起動してください。";
   controls();
 }
@@ -48,6 +52,7 @@ function clearReport(){
   for(const status of Object.keys(statuses)) byId(status).textContent="—";
   byId("result-title").textContent="対象を選択して診断を開始";
   byId("download").disabled=true;
+  byId("print-report").disabled=true;
   byId("findings").replaceChildren(element("p","診断結果がここに表示されます。","empty"));
   byId("limitations").replaceChildren();
   byId("component-panel").hidden=true;
@@ -137,6 +142,7 @@ function renderReport(){
   for(const status of Object.keys(statuses)) byId(status).textContent=String(report.summary[status]??0);
   byId("result-title").textContent=(report.mode==="dependency-online"?"オンライン依存検査 · ":"")+String(report.target??byId("target").value)+" · "+String(report.observed_at??"");
   byId("download").disabled=false;
+  byId("print-report").disabled=false;
   const filter=byId("filter").value;
   const list=byId("findings");
   list.replaceChildren();
@@ -155,6 +161,44 @@ function renderReport(){
   renderComponents();
   renderAdvisories();
   renderRisk();
+}
+function describeChanges(change){
+  if(change.baseline)return "初回基準";
+  const delta=change.summary_delta||{};
+  const sign=n=>n>0?"+"+n:String(n??0);
+  return "DANGER "+sign(delta.danger)+" / 未検証 "+sign(delta.unverified)+
+    (change.new_matches_count!==undefined?" · 新規一致 "+change.new_matches_count+" 件 · 同一版で非一致 "+change.no_longer_matched_count+" 件 · 不明（増/減） "+change.uncertain_new_count+"/"+change.uncertain_missing_count+" 件 · 構成差分 +"+change.version_observed_count+"/-"+change.version_missing_count+(change.comparison_complete?"":"（比較範囲不完全）"):"");
+}
+async function refreshHistory(){
+  const panel=byId("history-panel"), list=byId("history-rows"), alert=byId("history-alert");
+  list.replaceChildren();alert.replaceChildren();
+  panel.hidden=!historyEnabled||!byId("target").value;
+  if(panel.hidden)return;
+  try{
+    const data=await request("/v1/dashboard/history/"+encodeURIComponent(byId("target").value));
+    for(const item of data.records){
+      const tr=element("tr",""), date=element("td",new Date(item.observed_at).toLocaleString("ja-JP"));
+      date.append(element("small",item.mode==="dependency-online"?"オンライン依存検査":"通常診断"));
+      tr.append(date,element("td",item.summary.pass+" / "+item.summary.warning),element("td",item.summary.danger+" / "+item.summary.unverified),element("td",describeChanges(item.changes)));list.append(tr);
+    }
+    const latest=data.records.find(r=>r.mode==="dependency-online");
+    if(latest && latest.changes.new_matches_count){
+      alert.append(element("strong","新たに観測した一致 "+latest.changes.new_matches_count+" 件","warn"));
+      for(const entry of latest.changes.new_matches)alert.append(element("p",entry.join(" · ")));
+      if(latest.changes.new_matches_count>latest.changes.new_matches.length)alert.append(element("p","表示は先頭50件のみ。"));
+    }
+    if(latest && latest.changes.version_observed_count){
+      alert.append(element("p","新たに観測したバージョン: "+latest.changes.version_observed.map(v=>v.join(" ")).join(", ")));
+    }
+    if(latest && latest.changes.version_missing_count){
+      alert.append(element("p","今回未観測のバージョン（修正の証明ではない）: "+latest.changes.version_missing.map(v=>v.join(" ")).join(", ")));
+    }
+    if(!data.records.length)alert.append(element("p","保存済みの診断はまだありません。"));
+  }catch(e){alert.append(element("p","履歴を取得できませんでした。","bad"));}
+}
+async function afterScan(message){
+  renderReport();await refreshHistory();
+  notice(report.history_error?message+" 履歴の保存に失敗しました。":message,!!report.history_error);
 }
 function download(data,name){
   const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
@@ -177,9 +221,9 @@ byId("login-form").addEventListener("submit",async event=>{
   finally{button.disabled=false;}
 });
 byId("logout").addEventListener("click",()=>{
-  token="";registrationEnabled=false;clearReport();byId("work").hidden=true;byId("login").hidden=false;byId("connection").textContent="未接続";byId("token").value="";notice("切断しました。");
+  token="";registrationEnabled=false;historyEnabled=false;byId("history-panel").hidden=true;byId("history-rows").replaceChildren();byId("history-alert").replaceChildren();clearReport();byId("work").hidden=true;byId("login").hidden=false;byId("connection").textContent="未接続";byId("token").value="";notice("切断しました。");
 });
-byId("target").addEventListener("change",clearReport);
+byId("target").addEventListener("change",()=>operation(async()=>{clearReport();await refreshHistory();notice("対象を変更しました。");}));
 byId("filter").addEventListener("change",renderReport);
 byId("register-form").addEventListener("submit",event=>{
   event.preventDefault();
@@ -195,7 +239,7 @@ byId("register-form").addEventListener("submit",event=>{
 byId("scan").addEventListener("click",()=>operation(async()=>{
   clearReport();
   report=await request("/v1/audit/"+encodeURIComponent(byId("target").value),"POST");
-  renderReport();notice("診断完了。未検証項目も確認してください。");
+  await afterScan("診断完了。未検証項目も確認してください。");
 }));
 byId("include-details").addEventListener("change",controls);
 byId("online").addEventListener("click",()=>{
@@ -205,7 +249,7 @@ byId("online").addEventListener("click",()=>{
   operation(async()=>{
     clearReport();
     report=await request("/v1/dashboard/dependencies/"+encodeURIComponent(byId("target").value),"POST",{allow_network:true,include_details:includeDetails,include_kev:includeKev});
-    renderReport();notice("オンライン依存検査完了。未検証項目も確認してください。");
+    await afterScan("オンライン依存検査完了。未検証項目も確認してください。");
   });
 });
 byId("download").addEventListener("click",()=>{if(report)download(report,"jun-audit-"+(report.mode==="dependency-online"?"online-":"")+byId("target").value+".json");});
@@ -213,3 +257,12 @@ byId("sbom").addEventListener("click",()=>operation(async()=>{
   const data=await request("/v1/sbom/"+encodeURIComponent(byId("target").value));
   download(data,"jun-sbom-"+byId("target").value+".json");notice("SBOMを生成しました。部品一覧の限界も確認してください。");
 }));
+
+byId("history-refresh").addEventListener("click",()=>operation(async()=>{await refreshHistory();notice("履歴を更新しました。");}));
+byId("print-report").addEventListener("click",()=>{
+  if(!report||busy)return;
+  const filter=byId("filter"), previous=filter.value;
+  filter.value="all";renderReport();
+  window.print();
+  filter.value=previous;renderReport();
+});

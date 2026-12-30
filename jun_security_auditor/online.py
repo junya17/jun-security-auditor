@@ -67,6 +67,7 @@ def online_audit(target_id, target, *, include_details=False, include_kev=False)
             for ecosystem, name, version in selected]
     checked = matched = 0
     matches = {}
+    match_rows = []
     partial = False
     if selected:
         queries = [{"package": {"name": name, "ecosystem": ECOSYSTEM[ecosystem]},
@@ -101,6 +102,8 @@ def online_audit(target_id, target, *, include_details=False, include_kev=False)
                     checked += 1
                 matched += len(ids)
                 for aid in ids:
+                    if len(match_rows) < MAX_FINDINGS:
+                        match_rows.append([ecosystem, name, version, aid])
                     if include_details:
                         matches.setdefault(aid, set()).add((ecosystem, name, version))
                     if len(findings) < MAX_FINDINGS:
@@ -143,6 +146,8 @@ def online_audit(target_id, target, *, include_details=False, include_kev=False)
         result["risk_groups"] = groups
         result["risk_summary"] = risk_summary
     result["mode"] = "dependency-online"
+    result["advisory_matches"] = match_rows
+    result["advisory_matches_complete"] = checked == len(selected) and matched == len(match_rows) and bool(selected)
     result["components"] = rows
     result["component_inventory"] = {"detected": len(keys), "listed": len(rows),
                                      "fully_queried": checked, "installed_identities": len(installed)}

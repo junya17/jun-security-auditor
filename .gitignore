@@ -13,3 +13,6 @@ audit*.json
 *.pfx
 *.crt
 *.local.json
+
+# Opt-in local scan history (may contain private package names)
+history.sqlite3*
