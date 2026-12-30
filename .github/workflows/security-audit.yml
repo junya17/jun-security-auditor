@@ -21,6 +21,9 @@ jobs:
       - name: Install scanner in isolated environment
         run: |
           python -m venv "$RUNNER_TEMP/jun-audit-venv"
+          # Upgrade the venv installer before installing project dependencies.
+          "$RUNNER_TEMP/jun-audit-venv/bin/python" -m pip install --upgrade 'pip>=26.2'
+          "$RUNNER_TEMP/jun-audit-venv/bin/python" -m pip --version
           "$RUNNER_TEMP/jun-audit-venv/bin/python" -m pip install '.[deps]'
           mkdir -p "$RUNNER_TEMP/jun-evidence" "$RUNNER_TEMP/jun-results"
       - name: Collect Python vulnerability evidence (network enabled)

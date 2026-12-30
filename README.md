@@ -233,7 +233,7 @@ GitHub Actionsでは既存テストと新規テストをPython 3.11/3.12で実�
 手動実行で `.github/workflows/security-audit.yml` が起動する。
 ローカルでコミットしただけでは起動しない。
 
-- GitHub-hosted runnerの隔離されたPython仮想環境に本アプリとpip-auditをインストール。
+- GitHub-hosted runnerの隔離されたPython仮想環境を作成し、pipを26.2以上に更新してバージョンを表示してから本アプリとpip-auditをインストール。これは前回のCIで検出した6種類のpipのCVEに対する更新であり、診断ゲートは維持する。
 - pip-auditには `--allow-network` を明示し、インストール済みPythonライブラリ名とバージョンを外部サービスに照会。
   監査ツール自身の依存も含むCI環境であり、本番環境の完全な依存証拠ではない。
 - CISAの公開KEV JSONをHTTPSで取得。公式URLが失敗した場合はCISA公式GitHubミラーを使用する。架空データへの切替は行わない。
