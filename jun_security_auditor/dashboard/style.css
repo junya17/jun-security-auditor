@@ -17,3 +17,6 @@
   h2{break-after:avoid}
   @page{margin:14mm}
 }
+
+.ai-explain{margin-top:10px}#ai-answer{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:16px;margin:12px 0 0;max-height:560px;overflow:auto}#ai-panel{border-color:#397c70}
+@media print{#ai-note,#ai-panel{display:none!important}}

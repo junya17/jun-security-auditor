@@ -2,6 +2,7 @@
 const byId = id => document.getElementById(id);
 const statuses = {pass:["PASS","good"],warning:["WARNING","warn"],danger:["DANGER","bad"],unverified:["未検証","unknown"]};
 let token = "", report = null, busy = false, registrationEnabled = false, historyEnabled = false;
+let aiModel = null, aiChecks = new Set();
 const notice = (message, error=false) => { byId("notice").textContent = message; byId("notice").classList.toggle("error",error); };
 function controls(){
   const hasTarget = !!byId("target").value;
@@ -12,6 +13,8 @@ function controls(){
   byId("include-kev").disabled = busy || !hasTarget || !registrationEnabled || !byId("include-details").checked;
   byId("sbom").disabled = busy || !hasTarget;
   byId("target").disabled = busy;
+  byId("ai-close").disabled = busy;
+  for(const button of document.querySelectorAll(".ai-explain")) button.disabled = busy;
   byId("logout").disabled = busy;
   byId("history-refresh").disabled = busy || !hasTarget || !historyEnabled;
   byId("print-report").disabled = busy || !report;
@@ -22,7 +25,7 @@ async function request(path, method="GET", body){
   if(body !== undefined) headers["Content-Type"]="application/json";
   const response = await fetch(path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:"no-store",credentials:"omit",redirect:"error"});
   if(!response.ok){
-    const message = {400:"入力値・許可範囲を確認してください。",401:"トークンが正しくありません。",403:"許可されていない操作です。",404:"対象は許可リストに存在しません。",409:"対象名が重複しているか、設定が変更されました。",422:"入力形式と許可確認を確認してください。",429:"他の操作が実行中です。",503:"ローカル認証が未設定です。"}[response.status] || "処理に失敗しました。";
+    const message = {400:"入力値・許可範囲を確認してください。",401:"トークンが正しくありません。",403:"許可されていない操作です。",404:"対象は許可リストに存在しません。",409:"対象名が重複しているか、設定が変更されました。",422:"入力形式と許可確認を確認してください。",429:"他の操作が実行中です。",503:"ローカル認証が未設定です。",502:"Ollamaに接続できないか、モデルの応答が不正です。ローカルモデルの起動と取得を確認してください。"}[response.status] || "処理に失敗しました。";
     throw new Error(message);
   }
   return response.json();
@@ -44,11 +47,22 @@ async function refresh(selected){
   if(selected && data.targets.includes(selected)) select.value=selected;
   registrationEnabled=config.registration_enabled===true;
   historyEnabled=config.history_enabled===true;
+  aiModel=typeof config.ai_model==="string"?config.ai_model:null;
+  aiChecks=new Set(Array.isArray(config.ai_checks)?config.ai_checks:[]);
+  byId("ai-note").textContent=aiModel?"AI解説（"+aiModel+"）: 対応する警告に表示されます。ルールの一般情報のみをローカルOllamaに渡します。":"AI解説は起動時にローカルモデルを有効化すると利用できます。";
   await refreshHistory();
   byId("registration-note").textContent=registrationEnabled?"許可ディレクトリ内の相対パス。URL、ソース、依存JSONのどれか1つ以上を登録。":"読み取り専用モードです。登録するには dashboard コマンドで起動してください。";
   controls();
 }
+function clearAI(){
+  byId("ai-panel").hidden=true;
+  byId("ai-meta").textContent="";
+  byId("ai-answer").textContent="";
+  byId("ai-reference").textContent="";
+  byId("ai-truncated").hidden=true;
+}
 function clearReport(){
+  clearAI();
   report=null;
   for(const status of Object.keys(statuses)) byId(status).textContent="—";
   byId("result-title").textContent="対象を選択して診断を開始";
@@ -160,6 +174,12 @@ function renderReport(){
     const [label,style]=statuses[f.status]||["UNKNOWN","unknown"];
     top.append(element("span",label,"status "+style),element("strong",String(f.check)));
     row.append(top,element("p",String(f.evidence??"")),element("p",String(f.recommendation??""),"recommendation"));
+    if(aiModel && aiChecks.has(f.check) && ["warning","danger"].includes(f.status)){
+      const button=element("button","AI解説・修正提案","secondary ai-explain");
+      button.type="button";button.disabled=busy;
+      button.addEventListener("click",()=>explainFinding(f.check));
+      row.append(button);
+    }
     list.append(row);
   }
   if(!findings.length) list.append(element("p","該当する所見はありません。","empty"));
@@ -168,6 +188,23 @@ function renderReport(){
   renderAdvisories();
   renderRisk();
 }
+function explainFinding(check){
+  if(busy||!report||!aiModel||!aiChecks.has(check))return;
+  if(!window.confirm("ローカルOllama（"+aiModel+"）へルールの一般情報のみを渡します。ソース、ファイル名、URL、パッケージ名、認証情報は渡しません。Ollamaのクラウド機能を無効にしたことを確認し、AI解説を実行しますか？"))return;
+  operation(async()=>{
+    clearAI();
+    notice("ローカルAIで解説を生成中… 初回は時間がかかる場合があります。");
+    const data=await request("/v1/dashboard/ai/"+encodeURIComponent(byId("target").value),"POST",{check,allow_local_ai:true});
+    byId("ai-meta").textContent=String(data.model)+" · "+String(data.check);
+    byId("ai-reference").textContent=String(data.reference_ja??"");
+    byId("ai-answer").textContent=String(data.explanation);
+    byId("ai-truncated").hidden=data.truncated!==true;
+    byId("ai-panel").hidden=false;
+    byId("ai-panel").scrollIntoView({block:"nearest"});
+    notice("AI解説を生成しました。診断の判定は変更していません。");
+  });
+}
+byId("ai-close").addEventListener("click",clearAI);
 function describeChanges(change){
   if(change.baseline)return "初回基準";
   const delta=change.summary_delta||{};
@@ -227,7 +264,7 @@ byId("login-form").addEventListener("submit",async event=>{
   finally{button.disabled=false;}
 });
 byId("logout").addEventListener("click",()=>{
-  token="";registrationEnabled=false;historyEnabled=false;byId("history-panel").hidden=true;byId("history-rows").replaceChildren();byId("history-alert").replaceChildren();clearReport();byId("work").hidden=true;byId("login").hidden=false;byId("connection").textContent="未接続";byId("token").value="";notice("切断しました。");
+  token="";registrationEnabled=false;historyEnabled=false;aiModel=null;aiChecks=new Set();byId("history-panel").hidden=true;byId("history-rows").replaceChildren();byId("history-alert").replaceChildren();clearReport();byId("work").hidden=true;byId("login").hidden=false;byId("connection").textContent="未接続";byId("token").value="";notice("切断しました。");
 });
 byId("target").addEventListener("change",()=>operation(async()=>{clearReport();await refreshHistory();notice("対象を変更しました。");}));
 byId("filter").addEventListener("change",renderReport);
