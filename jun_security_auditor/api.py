@@ -18,6 +18,7 @@ CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'sel
 class OnlineConsent(BaseModel):
     model_config = ConfigDict(extra="forbid")
     allow_network: StrictBool
+    include_details: StrictBool = False
 
 
 def create_app(targets: dict[str, Target] | None=None, token: str | None=None,
@@ -25,7 +26,7 @@ def create_app(targets: dict[str, Target] | None=None, token: str | None=None,
     config=os.environ.get("JUN_AUDIT_SCOPE")
     targets=registry.targets if registry is not None else (targets if targets is not None else (load_scope(Path(config)) if config else {}))
     token=token if token is not None else os.environ.get("JUN_AUDIT_TOKEN","")
-    app=FastAPI(title="jun-security-auditor",version="0.2.0")
+    app=FastAPI(title="jun-security-auditor",version="0.3.0")
     app.add_middleware(TrustedHostMiddleware,allowed_hosts=["localhost","127.0.0.1","[::1]"])
     gate=threading.Lock()
 
@@ -145,7 +146,7 @@ def create_app(targets: dict[str, Target] | None=None, token: str | None=None,
                 registry.authorize_paths(target)
             except (OSError, ValueError, RuntimeError):
                 raise HTTPException(403,"Configured path is unavailable or outside approved root")
-            return online_audit(target_id,target)
+            return online_audit(target_id,target,include_details=data.include_details)
         finally:
             gate.release()
 

@@ -7,6 +7,7 @@ function controls(){
   const hasTarget = !!byId("target").value;
   byId("scan").disabled = busy || !hasTarget;
   byId("online").disabled = busy || !hasTarget || !registrationEnabled;
+  byId("include-details").disabled = busy || !hasTarget || !registrationEnabled;
   byId("sbom").disabled = busy || !hasTarget;
   byId("target").disabled = busy;
   byId("logout").disabled = busy;
@@ -51,6 +52,9 @@ function clearReport(){
   byId("component-panel").hidden=true;
   byId("components").replaceChildren();
   byId("component-summary").textContent="";
+  byId("advisory-panel").hidden=true;
+  byId("advisory-details").replaceChildren();
+  byId("advisory-summary").textContent="";
 }
 function renderComponents(){
   const rows=report.components, info=report.component_inventory;
@@ -76,6 +80,32 @@ function renderComponents(){
     cell.colSpan=4;tr.append(cell);body.append(tr);
   }
 }
+function renderAdvisories(){
+  const detail=report.advisory_details, info=report.advisory_detail_summary;
+  byId("advisory-panel").hidden=!Array.isArray(detail)||!info;
+  const list=byId("advisory-details");list.replaceChildren();
+  if(byId("advisory-panel").hidden)return;
+  byId("advisory-summary").textContent="一致ID "+info.matched_ids+" 件 · 詳細取得 "+info.retrieved+" 件 · 詳細未確認 "+info.unverified+" 件";
+  for(const item of detail){
+    const row=element("article","","finding");
+    row.append(element("strong",String(item.id)));
+    if(item.status!=="retrieved"){
+      row.append(element("p","詳細を取得できませんでした。元の一致判定は維持されます。","recommendation"));
+    }else{
+      row.append(element("p",item.summary||"概要の提供なし"));
+      row.append(element("p","CVE: "+((item.cves||[]).join(", ")||"提供なし")+" / CWE: "+((item.cwes||[]).join(", ")||"提供なし")));
+      row.append(element("p","提供元の深刻度: "+((item.severity_labels||[]).join(", ")||"提供なし")));
+      row.append(element("p","CVSSベクトル: "+((item.cvss_vectors||[]).map(v=>v.type+" "+v.vector).join(", ")||"提供なし"),"recommendation"));
+      row.append(element("p",item.description||"詳細説明の提供なし"));
+      for(const p of item.packages||[]){
+        row.append(element("p",p.name+" "+p.version+" — 修正の記録: "+((p.fixed_events||[]).join(", ")||"提供なし"),"recommendation"));
+      }
+      row.append(element("p","出典: "+String(item.source),"recommendation"));
+    }
+    list.append(row);
+  }
+  if(!detail.length) list.append(element("p",info.matched_ids?"詳細未確認。":"一致IDがないため、詳細照会は行いませんでした。","empty"));
+}
 function renderReport(){
   if(!report)return;
   for(const status of Object.keys(statuses)) byId(status).textContent=String(report.summary[status]??0);
@@ -97,6 +127,7 @@ function renderReport(){
   if(!findings.length) list.append(element("p","該当する所見はありません。","empty"));
   byId("limitations").replaceChildren(...(report.limitations||[]).map(x=>element("li",String(x))));
   renderComponents();
+  renderAdvisories();
 }
 function download(data,name){
   const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
@@ -140,10 +171,11 @@ byId("scan").addEventListener("click",()=>operation(async()=>{
   renderReport();notice("診断完了。未検証項目も確認してください。");
 }));
 byId("online").addEventListener("click",()=>{
-  if(!window.confirm("OSV (api.osv.dev) にパッケージの種類・名前・バージョンを送信します。仮想環境・依存ファイルにある非公開パッケージ名も含まれる可能性があります。ソースコード・ファイルパス・認証トークンは送信しません。通信を許可しますか？"))return;
+  const includeDetails=byId("include-details").checked;
+  if(!window.confirm("OSV (api.osv.dev) にパッケージの種類・名前・バージョンを送信します。仮想環境・依存ファイルにある非公開パッケージ名も含まれる可能性があります。ソースコード・ファイルパス・認証トークンは送信しません。通信を許可しますか？"+(includeDetails?" 一致した脆弱性IDの詳細も取得します（最大20件）。":"")))return;
   operation(async()=>{
     clearReport();
-    report=await request("/v1/dashboard/dependencies/"+encodeURIComponent(byId("target").value),"POST",{allow_network:true});
+    report=await request("/v1/dashboard/dependencies/"+encodeURIComponent(byId("target").value),"POST",{allow_network:true,include_details:includeDetails});
     renderReport();notice("オンライン依存検査完了。未検証項目も確認してください。");
   });
 });

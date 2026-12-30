@@ -27,6 +27,7 @@
       <label for="target">登録済み対象</label>
       <select id="target"></select>
       <button id="scan" class="wide">診断を開始</button>
+      <label class="check"><input type="checkbox" id="include-details" checked> 脆弱性の詳細も取得（OSV）</label>
       <button id="online" class="secondary wide">依存ライブラリをオンライン検査</button>
       <button id="sbom" class="secondary wide">SBOMを保存</button>
       <hr>
@@ -61,6 +62,10 @@
       <section class="panel" id="component-panel" hidden>
         <h2>ライブラリ一覧</h2><p id="component-summary"></p>
         <div class="component-scroll"><table class="component-table"><thead><tr><th scope="col">名前 / 種類</th><th scope="col">バージョン</th><th scope="col">検出元</th><th scope="col">判定</th></tr></thead><tbody id="components"></tbody></table></div>
+      </section>
+      <section class="panel" id="advisory-panel" hidden>
+        <h2>脆弱性の詳細情報</h2><p id="advisory-summary"></p>
+        <div id="advisory-details"></div>
       </section>
       <section class="panel"><h2>検査の範囲</h2><p>HTTPS・TLS、HTTPヘッダー、秘密情報候補、ファイル権限、依存関係、KEV照合。</p><p>通常診断は外部脆弱性サービスに問い合わせません。オンライン依存検査を選択した場合のみOSVへパッケージ名・バージョンを送信します。KEV照合には取得済みJSONが必要です。安全性を保証するものではありません。</p><ul id="limitations"></ul></section>
     </section>
