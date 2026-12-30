@@ -1,4 +1,4 @@
-# jun-security-auditor v0.1.0
+# jun-security-auditor v0.2.0
 
 AIで開発したWebアプリを自分で診断するための、防御側の研究プロトタイプ。
 Python 3.11+ / FastAPI / pytest。攻撃・クローリング・認証情報の送信は行わない。
@@ -15,7 +15,10 @@ Python 3.11+ / FastAPI / pytest。攻撃・クローリング・認証情報の�
 | HTTPヘッダー | HSTS、nosniff、Referrer-Policy、Permissions-Policyの有無・基本形、フレーム制御の手掛かり | 実効設定の完全な解析は行わない |
 | CORS | 通常HEAD応答に含まれるヘッダーの観察 | Origin反射、OPTIONS、資格情報付きリクエストなどの能動テストはしない |
 | Secrets | 限定したテキストファイルから秘密鍵形式、APIキー等の候補を抽出 | 正規表現。誤検出・見逃しあり。Git履歴・バイナリ・難読化・全ファイルは未検査 |
-| Dependencies | pip-audit JSONを取り込み、既知の脆弱性ID・修正版を表示。CLIで実環境レポート取得も可 | PyPI系Pythonパッケージのみ。情報鮮度・対象環境との一致は利用者が確認 |
+| Dependencies | pip-audit JSON・CVE別名・修正版、固定バージョン一覧との照合 | Python脆弱性はpip-audit証拠に依存。npmは構成情報のみ |
+| SBOM | CycloneDX 1.6 JSON、PURL、重複排除、情報源・限界を記録 | 部品一覧のみ、完全な依存関係グラフやライセンス検査は未実装 |
+| CISA KEV | ローカル公式カタログとのCVE・別名照合、悪用確認済み候補をdangerに分類 | カタログの真正性・鮮度、レポートの対象環境との一致は利用者が確認 |
+| Permissions | world-writable、setuid/setgid、秘密候補ファイルのモード、DockerfileのUSER、GitHub Actions token permissions | 静的ヒューリスティック。実行時権限・ACL・組織設定は未検査 |
 
 **診断は匿名HEAD 1回。** 2xx以外の応答はヘッダー診断未検証とする。
 秘密情報の中身、Cookieの値、認証ヘッダー、HTTP本文は結果に出さない。
@@ -76,6 +79,7 @@ HTTPサーバーは動作確認用であり、本番向けではない。例のd
 ```
 
 URL、source、dependency_reportはそれぞれ任意（少なくとも1つ必要）。
+任意の kev_catalog にローカルKEV JSONを指定できる。
 ローカル実験用に loopback: true を明示すると、ループバックアドレスだけを許可する。
 通常は公開ユニキャストIPのみを許可し、プライベート、リンクローカル、マルチキャスト等は拒否。
 DNS応答を全件検査し、許可済みIPに直接接続する。プロキシ・リダイレクト・URL資格情報・
@@ -138,8 +142,90 @@ jun-audit dependency-audit --allow-network --output my-app-audit.json
 このコマンドはネットワーク利用を明示的に許可した場合だけ起動し、パッケージ名・バージョンを
 脆弱性情報サービスに送信しうる。既存出力を上書きしない。外部サービスの失敗時は成功扱いにしない。
 結果のJSONパスをscopeのdependency_reportに指定すればCLI/API両方で同じ評価ができる。
-APIから外部問い合わせやpip実行は行わない。今回のテストは架空JSONを使用し、
+APIから依存情報サービスへの問い合わせやpip実行は行わない（既存の許可済みURLへのHEADは行う）。今回のテストは架空JSONを使用し、
 実際の外部脆弱性データベースへの問い合わせは実行していない。
+
+
+## v0.2.0: サプライチェーン検査の使い方
+
+新機能は既存の許可済み対象の `scan` とAPIで動作する。SBOM生成はCLI専用。
+診断中に外部コードの実行、パッケージインストール、依存関係の解決は行わない。
+
+1. 対象アプリの仮想環境で既存の `dependency-audit --allow-network` を実行するか、pip-audit JSONを取得する。
+   外部サービスにライブラリ名・バージョンを送る可能性があるため明示的な許可が必要。
+2. CISAの[公式KEVカタログ](https://www.cisa.gov/known-exploited-vulnerabilities-catalog)からJSONを取得する。
+   例えば次のコマンドは公開カタログだけを取得する（利用者が手動で実行）。
+   
+   ```bash
+   curl --fail --show-error --location --max-time 60 \
+     https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json \
+     --output kev.json
+   ```
+
+3. scope.local.json に許可された対象を登録する。
+
+   ```json
+   {
+     "targets": {
+       "my-app": {
+         "authorized": true,
+         "source": "../my-app",
+         "dependency_report": "my-app-audit.json",
+         "kev_catalog": "kev.json"
+       }
+     }
+   }
+   ```
+
+4. 診断とSBOM出力を実行する。
+
+   ```bash
+   jun-audit scan --scope scope.local.json my-app --json
+   jun-audit sbom --scope scope.local.json my-app --output my-app.sbom.json
+   ```
+
+SBOMは既存ファイルを上書きしない。部品ゼロでは終了コード2、ファイル書き込み失敗や設定エラーは3、
+部品が存在して書き込みに成功したら0。ただし0は完全な棚卸しを保証しない。
+SBOMには依存名・バージョンが含まれるので公開前に内容を確認する。
+
+### 対応範囲と判定
+
+- Python: pip-auditのJSONに含まれる実環境の部品、CVE/別名、修正版を読み込む。
+  ルートの単純な `requirements.txt` の `name==version` と照合する。
+  不一致・未監査の固定バージョン、範囲指定・マーカー・URL・ハッシュ・include等はunverifiedとして扱う。
+  pyproject.tomlや他のロックファイルから依存解決することはしない。
+- npm: ルートのpackage-lock.json v2/v3のpackagesからバージョン付き部品を抽出する。
+  ワークスペース・リンク等は一部対象外。npmの脆弱性照会は未実装なのでunverified。
+- SBOM: [CycloneDX 1.6 JSON仕様](https://cyclonedx.org/schema/bom-1.6.schema.json)に沿ったコンポーネント一覧を生成する。
+  依存関係グラフ、ライセンス、ハッシュ、完全性の保証は未実装。
+- KEV: pip-audit脆弱性IDまたはCVE別名を公式カタログのcveIDに完全一致で照合する。
+  一致はdanger。カタログ欠落・形式不正、CVEなしの脆弱性、スキップ項目、発行日が未来または7日超の場合は、
+  一致なしでもunverified。7日閾値は本ツールの保守的な設計でありCISA公式基準ではない。
+  カタログの取得元・真正性・レポート鮮度は自動保証しない。KEV非掲載は安全を意味しない。
+- Permission Scanner: 500件を上限とするファイルモードの検査と、Dockerfileの最終ステージUSER・
+  GitHub Actionsの明示的permissions（workflow/job）の静的チェック。
+  root指定、write-all、write scopeなどを警告する。必要な正当権限もあるため手動確認する。
+  継承ユーザー・デフォルト権限が明示されない場合、解析不能なYAMLなどはunverified。
+  Docker Compose、Kubernetes、IAM、ACL、実行時設定や複雑なDockerfile/YAMLは網羅しない。
+- ソースは信頼されたローカルディレクトリ前提。既存のファイルサイズ・対象上限・読み取り専用設計を維持する。
+  シンボリックリンクを辿らないが、並行変更への完全な対策は未実装。
+- 新規検出ルールは形式ベースの候補で、秘密情報の有効性は確認しない。
+  外部送信、資格情報の試行、秘密値の表示、Git履歴検査は行わない。
+
+### v0.2.0の検証
+
+追加テスト（架空の依存情報・CVE・カタログ・設定）:
+
+```bash
+python -m unittest discover -s tests -p test_supply_chain.py -v
+python -m pytest -q
+```
+
+ローカル環境では新規unittest 11件成功、Pythonコンパイル成功。
+pytest未導入・パッケージ取得不可のため既存pytest全体のローカル再実行は未確認。
+GitHub Actionsでは既存テストと新規テストをPython 3.11/3.12で実行する構成。
+実際のCISAデータ取得・外部脆弱性サービス接続・CycloneDX公式スキーマによる機械検証は未実施。
+新規テストのCVEは架空であり、実際の悪用や製品脆弱性の主張ではない。
 
 ## 結果の読み方
 
@@ -173,9 +259,9 @@ engine.py: CLI/API共通。model.py: 所見と結果スキーマ。
 ソーススキャンは対象拡張子、最大500候補/ディレクトリ、1ファイル512KiB、候補100件。
 .git、node_modules、ビルドディレクトリ、仮想環境等を除外。シンボリックリンクを辿らない
 （信頼されたローカルディレクトリを前提とし、並行変更によるディレクトリTOCTOU対策は未完成）。
-秘密候補の位置のみ表示。ファイル名自体に秘密情報を含めないこと。
+秘密候補の位置のみ表示。v0.2ではOpenAI形式、Slack形式、Bearer、引用符なしの環境変数代入も候補とする。ファイル名自体に秘密情報を含めないこと。
 ネットワークのソケットタイムアウトは5秒/操作。DNSや低速応答の総実行時間保証は未実装。
-強制終了・分散レート制限・監査ログ・認証済み診断・ブラウザ診断・JS依存診断・AI解析は未実装。
+強制終了・分散レート制限・監査ログ・認証済み診断・ブラウザ診断・JS脆弱性診断・AI解析は未実装。
 
 ## 既存GitHubプロジェクトとの関係（2026-12-28）
 

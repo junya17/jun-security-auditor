@@ -10,10 +10,14 @@ PATTERNS = {
     "private-key": re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----"),
     "aws-access-key-id": re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"),
     "github-token": re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})\b"),
+    "openai-key": re.compile(r"\bsk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{20,}\b"),
+    "slack-token": re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b"),
+    "bearer-token": re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{20,}"),
+    "env-assignment": re.compile(r"(?im)^\s*(?:export\s+)?(?:[A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|API_KEY))\s*=\s*[A-Za-z0-9_./+!@#$%^&*=-]{12,}\s*$"),
     "api-token": re.compile(r'(?i)\b(?:api[_-]?key|access[_-]?token|client[_-]?secret|password|secret[_-]?key)\s*[:=]\s*["\']([A-Za-z0-9_./+!@#$%^&*=-]{12,})["\']'),
 }
 SKIP={"node_modules",".git",".venv","venv","__pycache__","dist","build",".pytest_cache"}
-EXT={".py",".js",".jsx",".ts",".tsx",".json",".yaml",".yml",".toml",".ini",".cfg",".conf",".env",".sh",".html",".txt",".properties",".pem",".key"}
+EXT={".py",".js",".jsx",".ts",".tsx",".json",".yaml",".yml",".toml",".ini",".cfg",".conf",".env",".sh",".html",".txt",".properties",".pem",".key",".md",".sql",".tf",".rs",".go",".java",".rb",".php"}
 LIMIT=500
 SIZE=512*1024
 
@@ -41,11 +45,14 @@ def scan_secrets(root: Path | None) -> list[F]:
         for name in sorted(files):
             if scanned+skipped>=LIMIT: break
             p=Path(base)/name
-            if p.suffix.lower() not in EXT and not name.startswith(".env"): continue
+            if p.suffix.lower() not in EXT and not name.startswith(".env") and name not in {"Dockerfile", ".npmrc", ".pypirc", ".netrc"}: continue
             try:
                 if p.is_symlink(): raise ValueError("Symlink")
                 data=read_regular(p,SIZE).decode("utf-8")
             except (OSError,ValueError,UnicodeError):
+                skipped+=1
+                continue
+            if "\x00" in data:
                 skipped+=1
                 continue
             scanned+=1
@@ -82,11 +89,15 @@ def parse_dependency_report(data: dict) -> list[F]:
         for v in vulns:
             if not isinstance(v,dict) or not isinstance(v.get("id"),str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,150}",v["id"]):
                 raise ValueError("Malformed vulnerability")
+            aliases=v.get("aliases",[])
+            if not isinstance(aliases,list) or len(aliases)>100 or any(not isinstance(a,str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,150}",a) for a in aliases):
+                raise ValueError("Malformed advisory aliases")
+            cves=sorted({a for a in [v["id"], *aliases] if re.fullmatch(r"CVE-\d{4}-\d{4,}",a)})
             vulnerable+=1
             fixes=v.get("fix_versions",[])
             if not isinstance(fixes,list) or any(not isinstance(x,str) or not re.fullmatch(r"[A-Za-z0-9_.+!\-]{1,150}",x) for x in fixes): raise ValueError("Malformed fix versions")
             if len(out)<1000:
-                out.append(F("dependency.vulnerability","danger",f"{name} {ver}: {v['id']}","Review advisory; fixed versions: "+(", ".join(fixes) if fixes else "not supplied")+". Test upgrades."))
+                out.append(F("dependency.vulnerability","danger",f"{name} {ver}: {v['id']}" + (" ("+", ".join(cves)+")" if cves else ""),"Review advisory; fixed versions: "+(", ".join(fixes) if fixes else "not supplied")+". Test upgrades."))
     out.append(F("dependencies","danger" if vulnerable else ("unverified" if skipped or not checked else "pass"),
         f"Imported pip-audit evidence: {checked} checked, {skipped} skipped, {vulnerable} advisory matches. Report freshness/scope not independently verified.",
         "Regenerate for the actual environment; inspect transitive, JS and OS dependencies separately."))

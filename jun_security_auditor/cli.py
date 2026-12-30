@@ -6,6 +6,7 @@ from pathlib import Path
 from .scope import load_scope
 from .engine import audit
 from .local import parse_dependency_report
+from .supply_chain import sbom
 
 def main(argv=None):
     p=argparse.ArgumentParser(prog="jun-audit")
@@ -17,13 +18,17 @@ def main(argv=None):
     dep=sub.add_parser("dependency-audit",help="Run pip-audit on current Python environment")
     dep.add_argument("--allow-network",action="store_true",required=True)
     dep.add_argument("--output",type=Path,required=True)
+    bom=sub.add_parser("sbom",help="Export offline CycloneDX component inventory")
+    bom.add_argument("--scope",type=Path,required=True)
+    bom.add_argument("target")
+    bom.add_argument("--output",type=Path,required=True)
     a=p.parse_args(argv)
     try:
         if a.command=="dependency-audit":
             if a.output.exists() or a.output.is_symlink():
                 raise ValueError("Output already exists")
             # No target-supplied arguments, requirements resolution, install or shell.
-            run=subprocess.run([sys.executable,"-m","pip_audit","--local","--format","json","--progress-spinner","off","--timeout","10"],capture_output=True,timeout=180,check=False)
+            run=subprocess.run([sys.executable,"-m","pip_audit","--local","--format","json","--aliases","on","--progress-spinner","off","--timeout","10"],capture_output=True,timeout=180,check=False)
             if run.returncode not in (0,1): raise ValueError("pip-audit failed")
             parsed=json.loads(run.stdout)
             findings=parse_dependency_report(parsed)
@@ -33,6 +38,13 @@ def main(argv=None):
             return 1 if any(f.status=="danger" for f in findings) else (2 if any(f.status=="unverified" for f in findings) else 0)
         targets=load_scope(a.scope)
         if a.target not in targets: raise ValueError("Target not authorized")
+        if a.command=="sbom":
+            target=targets[a.target]
+            data=sbom(target.source,target.dependency_report)
+            with a.output.open("x",encoding="utf-8") as f:
+                json.dump(data,f,ensure_ascii=False,indent=2)
+            print("SBOM written; partial inventory, review metadata limitations.",file=sys.stderr)
+            return 0 if data["components"] else 2
         result=audit(a.target,targets[a.target])
         if a.json:
             print(json.dumps(result,ensure_ascii=False,indent=2))

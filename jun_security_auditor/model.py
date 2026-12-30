@@ -22,5 +22,6 @@ def report(target: str, findings: list[Finding]) -> dict:
                 "Point-in-time evidence, not a security guarantee.",
                 "No exploit attempts, crawling, authenticated sessions, XSS/CSRF/BOLA proof, or active CORS tests.",
                 "TLS checks one negotiated connection, not all protocol/cipher configurations.",
-                "Secret matching is heuristic; dependency evidence may be stale or incomplete."
+                "Secret matching is heuristic; dependency and KEV evidence may be stale or incomplete.",
+                "SBOM inventory does not resolve dependency graphs; permissions checks are static indicators, not effective ACL or runtime analysis."
             ]}
