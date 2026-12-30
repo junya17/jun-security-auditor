@@ -17,7 +17,7 @@ AUTH = {"Authorization": "Bearer " + TOKEN}
 HEADERS = {**AUTH, "Origin": "http://localhost"}
 REQUEST = {"check": CHECK, "allow_local_ai": True}
 ANSWER = {"model": MODEL, "check": CHECK, "explanation": "安全な例: textContent",
-          "truncated": False, "kind": "generic-ai-guidance"}
+          "reference_ja": TOPICS[CHECK], "truncated": False, "kind": "generic-ai-guidance"}
 
 
 class TransportTests(unittest.TestCase):
@@ -41,9 +41,21 @@ class TransportTests(unittest.TestCase):
         body = json.loads(kwargs["body"])
         self.assertEqual(body["messages"][1]["content"], TOPICS[CHECK])
         self.assertEqual(body["model"], MODEL)
+        self.assertIn("日本語のみ", body["messages"][0]["content"])
         self.assertIs(body["stream"], False)
         self.assertNotIn("tools", body)
         conn.return_value.close.assert_called_once()
+
+    @patch("jun_security_auditor.local_ai.http.client.HTTPConnection")
+    def test_fixed_guide_is_separate_from_mixed_language_output(self, conn):
+        self.mock_response(conn, {"model":MODEL,"done":True,"message":{"role":"assistant","content":"Mixed language 中文"}})
+        data = explain(MODEL, CHECK)
+        self.assertEqual(data["explanation"], "Mixed language 中文")
+        self.assertEqual(data["reference_ja"], TOPICS[CHECK])
+        self.assertIn("信頼できない入力", data["reference_ja"])
+        from jun_security_auditor.sast import RULES
+        self.assertEqual(set(TOPICS), {"sast." + rule for rule in RULES} |
+                         {"dependency.vulnerability", "dependency.online.match", "kev.match"})
 
     @patch("jun_security_auditor.local_ai.http.client.HTTPConnection")
     def test_invalid_model_unknown_rule_no_call(self, conn):

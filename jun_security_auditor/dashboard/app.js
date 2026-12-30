@@ -58,6 +58,7 @@ function clearAI(){
   byId("ai-panel").hidden=true;
   byId("ai-meta").textContent="";
   byId("ai-answer").textContent="";
+  byId("ai-reference").textContent="";
   byId("ai-truncated").hidden=true;
 }
 function clearReport(){
@@ -195,6 +196,7 @@ function explainFinding(check){
     notice("ローカルAIで解説を生成中… 初回は時間がかかる場合があります。");
     const data=await request("/v1/dashboard/ai/"+encodeURIComponent(byId("target").value),"POST",{check,allow_local_ai:true});
     byId("ai-meta").textContent=String(data.model)+" · "+String(data.check);
+    byId("ai-reference").textContent=String(data.reference_ja??"");
     byId("ai-answer").textContent=String(data.explanation);
     byId("ai-truncated").hidden=data.truncated!==true;
     byId("ai-panel").hidden=false;
