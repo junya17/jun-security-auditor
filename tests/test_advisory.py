@@ -118,6 +118,7 @@ class AdvisoryTests(unittest.TestCase):
                 "allow_network":False,"include_details":True}).status_code,403)
             self.assertEqual(client.post(endpoint,headers=headers,json={
                 "allow_network":True,"include_details":"true"}).status_code,422)
+            self.assertEqual(client.post(endpoint,headers=headers,json={"allow_network":True,"include_kev":True}).status_code,422)
             get.assert_not_called()
             batch.return_value={"results":[{"vulns":[{"id":AID}]}]}
             get.return_value=ADVISORY

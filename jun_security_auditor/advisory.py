@@ -73,13 +73,15 @@ def parse_detail(advisory_id, data, identities):
     aliases = valid_list(data.get("aliases"), ID)
     cves = sorted({a for a in [advisory_id, *aliases] if CVE.fullmatch(a)})
     cwes = set(valid_list(specific_fields(data).get("cwe_ids"), CWE))
-    vectors, labels = severity_fields(data)
+    global_vectors, global_labels = severity_fields(data)
+    vectors, labels = set(global_vectors), set(global_labels)
     affected = data.get("affected")
     if not isinstance(affected, list):
         affected = []
     packages = []
     for ecosystem, name, version in sorted(identities):
         fixed = set()
+        package_vectors = set(global_vectors)
         for entry in affected[:500]:
             if not isinstance(entry, dict) or not isinstance(entry.get("package"), dict):
                 continue
@@ -93,6 +95,7 @@ def parse_detail(advisory_id, data, identities):
                 continue
             v, l = severity_fields(entry)
             vectors.update(v)
+            package_vectors.update(v)
             labels.update(l)
             cwes.update(valid_list(specific_fields(entry).get("cwe_ids"), CWE))
             ranges = entry.get("ranges")
@@ -109,7 +112,8 @@ def parse_detail(advisory_id, data, identities):
                     if isinstance(candidate, str) and VERSION.fullmatch(candidate):
                         fixed.add(candidate)
         packages.append({"ecosystem": ecosystem, "name": name, "version": version,
-                         "fixed_events": sorted(fixed)[:30]})
+                         "fixed_events": sorted(fixed)[:30],
+                         "cvss_vectors": [{"type": t, "vector": v} for t, v in sorted(package_vectors)[:20]]})
     return {"id": advisory_id, "status": "retrieved", "aliases": aliases,
             "cves": cves, "cwes": sorted(cwes)[:100],
             "summary": safe_text(data.get("summary"), 600),

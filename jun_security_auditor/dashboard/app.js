@@ -8,6 +8,7 @@ function controls(){
   byId("scan").disabled = busy || !hasTarget;
   byId("online").disabled = busy || !hasTarget || !registrationEnabled;
   byId("include-details").disabled = busy || !hasTarget || !registrationEnabled;
+  byId("include-kev").disabled = busy || !hasTarget || !registrationEnabled || !byId("include-details").checked;
   byId("sbom").disabled = busy || !hasTarget;
   byId("target").disabled = busy;
   byId("logout").disabled = busy;
@@ -55,6 +56,9 @@ function clearReport(){
   byId("advisory-panel").hidden=true;
   byId("advisory-details").replaceChildren();
   byId("advisory-summary").textContent="";
+  byId("risk-panel").hidden=true;
+  byId("risk-summary").textContent="";
+  byId("risk-groups").replaceChildren();
 }
 function renderComponents(){
   const rows=report.components, info=report.component_inventory;
@@ -106,6 +110,28 @@ function renderAdvisories(){
   }
   if(!detail.length) list.append(element("p",info.matched_ids?"詳細未確認。":"一致IDがないため、詳細照会は行いませんでした。","empty"));
 }
+function renderRisk(){
+  const rows=report.risk_groups, info=report.risk_summary;
+  const panel=byId("risk-panel"), list=byId("risk-groups");
+  panel.hidden=!Array.isArray(rows)||!info;list.replaceChildren();
+  if(panel.hidden)return;
+  const kev=info.kev||{};
+  const kevLabels={retrieved:"取得済み",not_requested:"未選択",not_needed:"一致なし・照会不要",unverified:"未検証"};
+  byId("risk-summary").textContent="元の一致 "+info.matched_package_advisory_pairs+" 件 · 別名統合後 "+info.total_groups+" グループ · 表示 "+info.displayed_groups+" 件 · KEV "+(kevLabels[kev.status]||"未検証")+(kev.date?" ("+kev.date+")":"");
+  for(const item of rows){
+    const tr=element("tr","");
+    const first=element("td",item.priority+(item.provisional?"（暫定）":""));
+    first.append(element("small",item.name+" "+item.version));
+    const ids=element("td",(item.cves||[]).join(", ")||"CVE未確認");
+    ids.append(element("small",(item.advisory_ids||[]).join(", ")));
+    const k={listed:"掲載あり",not_listed:"既知CVEの一致なし",not_requested:"未選択",unverified:"未検証"};
+    const scoring=element("td",item.cvss_base_max===null?"未評価":String(item.cvss_base_max));
+    for(const score of item.cvss_scores||[]) scoring.append(element("small",score.type+" "+(score.base_score===null?"未評価":String(score.base_score))));
+    tr.append(first,scoring,ids,element("td",k[item.kev_status]||"未検証"));
+    list.append(tr);
+  }
+  if(!rows.length){const tr=element("tr",""), cell=element("td","照会できた一致IDはありません。","empty");cell.colSpan=4;tr.append(cell);list.append(tr);}
+}
 function renderReport(){
   if(!report)return;
   for(const status of Object.keys(statuses)) byId(status).textContent=String(report.summary[status]??0);
@@ -128,6 +154,7 @@ function renderReport(){
   byId("limitations").replaceChildren(...(report.limitations||[]).map(x=>element("li",String(x))));
   renderComponents();
   renderAdvisories();
+  renderRisk();
 }
 function download(data,name){
   const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
@@ -170,12 +197,14 @@ byId("scan").addEventListener("click",()=>operation(async()=>{
   report=await request("/v1/audit/"+encodeURIComponent(byId("target").value),"POST");
   renderReport();notice("診断完了。未検証項目も確認してください。");
 }));
+byId("include-details").addEventListener("change",controls);
 byId("online").addEventListener("click",()=>{
   const includeDetails=byId("include-details").checked;
-  if(!window.confirm("OSV (api.osv.dev) にパッケージの種類・名前・バージョンを送信します。仮想環境・依存ファイルにある非公開パッケージ名も含まれる可能性があります。ソースコード・ファイルパス・認証トークンは送信しません。通信を許可しますか？"+(includeDetails?" 一致した脆弱性IDの詳細も取得します（最大20件）。":"")))return;
+  const includeKev=includeDetails&&byId("include-kev").checked;
+  if(!window.confirm("OSV (api.osv.dev) にパッケージの種類・名前・バージョンを送信します。仮想環境・依存ファイルにある非公開パッケージ名も含まれる可能性があります。ソースコード・ファイルパス・認証トークンは送信しません。通信を許可しますか？"+(includeDetails?" 一致した脆弱性IDの詳細も取得します（最大20件）。":"")+(includeKev?" CISAの公開KEVカタログも取得します（パッケージ情報は送信しません）。":"")))return;
   operation(async()=>{
     clearReport();
-    report=await request("/v1/dashboard/dependencies/"+encodeURIComponent(byId("target").value),"POST",{allow_network:true,include_details:includeDetails});
+    report=await request("/v1/dashboard/dependencies/"+encodeURIComponent(byId("target").value),"POST",{allow_network:true,include_details:includeDetails,include_kev:includeKev});
     renderReport();notice("オンライン依存検査完了。未検証項目も確認してください。");
   });
 });
