@@ -146,13 +146,13 @@ jun-audit sast --scope ~/.config/jun-security-auditor/scope.json kenseki --json
 
 対応: UTF-8 PythonのAST、JS/mjs/cjsの限定的字句解析、HTML内のインラインclassic/module script。Pythonの単純なimport別名と単一先行代入を参照するが、真の名前解決・データフロー・テイント解析・検証関数・分岐・実行時の攻撃可能性は解析しない。SQLの変数経由・複雑なORM、パラメータの出所、JSの正規表現/テンプレート/計算プロパティ/フレームワークなどは誤検出・見逃しがある。テンプレート内の式は解析しないため未検証を併記する。TypeScript/JSX/Vue/Svelte、外部script、HTMLイベント属性などは対象外。一般的な入力検証漏れを網羅的に証明するものではない。
 
-安全性: 外部ネットワーク通信・対象コードのimport/実行・インストール・自動修正なし。ダッシュボードAPIはBearer認証・Host/同一Origin・対象ID・許可パス・設定変更確認と既存の排他制御を維持する。読み取り専用APIモードでは無効。POSIX記述子相対のディレクトリ探索とO_NOFOLLOW/通常ファイル確認でシンボリックリンク・複数ハードリンクを拒否。上限は300ファイル/300ディレクトリ/10000項目/深さ24/ファイル256KiB/総読込8MiB/ファイル解析ノードまたは字句30000/候補200。node_modules・仮想環境・.git等を除外。信頼されたローカルファイルシステム前提で、同一ユーザーによる並行変更・全ハードニング・完全なメモリ/時間制限を保証しない。コード本文や文字列リテラル、認証情報を出力しない（相対ファイル名自体は機密になりうる）。既存のCIゲートに自動追加せず、SAST候補は手動レビューする。
+安全性: 外部ネットワーク通信・対象コードのimport/実行・インストール・自動修正なし。ダッシュボードAPIはBearer認証・Host/同一Origin・対象ID・許可パス・設定変更確認と既存の排他制御を維持する。読み取り専用APIモードでは無効。POSIX記述子相対のディレクトリ探索とO_NOFOLLOW/通常ファイル確認でシンボリックリンク・複数ハードリンクを拒否。上限は300ファイル/300ディレクトリ/10000項目/深さ24/ファイル256KiB/総読込8MiB/ファイル解析ノードまたは字句30000/候補200。node_modules・仮想環境・.git等を除外。信頼されたローカルファイルシステム前提で、同一ユーザーによる並行変更・全ハードニング・完全なメモリ/時間制限を保証しない。コード本文や文字列リテラル、認証情報を出力しない（相対ファイル名自体は機密になりうる）。CIではSASTを独立ジョブとして自動実行する。候補・未検証はREVIEWとして手動確認し、既存の通常診断のCIゲートは変更しない。
 
 ### 試験用ソース
 
 `examples/sast-demo` を許可対象に登録し、「静的解析（SAST）」を実行する。意図的に危険な構文を含む**解析専用**のサンプルであり、関数を実行・import・配信したり本番アプリに流用したりしない。実際の攻撃や外部アクセスは不要。
 
-ローカル試験では2ファイルからWARNING 4候補（SQL構築・シェル呼び出し・動的評価・DOM HTML書込み）、カバレッジPASS 1を確認。パラメータ化SQLとtextContentの対照例はこのルールでは検出されない。追加unittest 12件成功、ローカルで実行可能なunittest 82件中81成功・CVSS依存なしで1skip。pytest依存の既存モジュールはローカル未実行。JS構文チェック・Pythonコンパイル成功。GitHub Actionsで全pytestを実行する。Macでの画面、実際の所有者ソースでの精度、PDFレイアウトは未検証。
+ローカル試験では2ファイルからWARNING 4候補（SQL構築・シェル呼び出し・動的評価・DOM HTML書込み）、カバレッジPASS 1を確認。パラメータ化SQLとtextContentの対照例はこのルールでは検出されない。追加unittest 12件成功、ローカルで実行可能なunittest 82件中81成功・CVSS依存なしで1skip。pytest依存の既存モジュールはローカル未実行。JS構文チェック・Pythonコンパイル成功。GitHub Actionsで全pytestを実行する。所有者のMac上のダッシュボードで実際のローカルアプリを検査し、2ファイル（Python 1 / HTML 1）・WARNING 7・未検証 1・PASS/DANGER 0と、CWE-79候補のファイル位置表示をスクリーンショットで確認した。ソース本文を独立に確認しておらず、脆弱性の有無、検出精度、Mac上のデモ再現、PDFレイアウトは未検証。
 
 
 ## v0.5.0: 診断履歴・差分・定期監視・PDF保存
@@ -483,6 +483,7 @@ GitHub Actionsでは既存テストと新規テストをPython 3.11/3.12で実�
   監査ツール自身の第三者依存も含むCI環境であり、チェックアウト本体は静的ソース検査対象（外部パッケージの照会対象外）。本番環境の完全な依存証拠ではない。すべてのインストール済み第三者分布を照会し、skipや脆弱性の除外は行わない。
 - CISAの公開KEV JSONをHTTPSで取得。公式URLが失敗した場合はCISA公式GitHubミラーを使用する。架空データへの切替は行わない。
 - チェックアウト済みソースのみを許可対象とし、Secret Scanner、Permission Scanner、依存関係とKEV照合を実行。
+- 独立した `SAST (static review)` ジョブで、同じ許可済みチェックアウトをPython標準ライブラリのみで静的解析する。依存インストール、対象コードの実行・外部脆弱性サービス照会は行わない（runner準備と成果物アップロードはネットワークを使用する）。テスト・意図的なデモも含む。Job summaryに判定件数とカバレッジ、Artifactsの `jun-security-sast` に `sast.json` を7日間保存する。ソース本文・リテラルは出力しないが相対ファイル名が含まれる。警告・未検証は REVIEW（ジョブ成功）、実行失敗またはDANGERはジョブ失敗。SAST候補を脆弱性確定とせず、通常診断のゲートは維持する。
 - ActionsのJob summaryに判定件数を表示。Artifactsの `jun-security-audit` に
   `audit.json` と `sbom.json` を7日間保存する。生のdependencyレポート、KEVカタログ、スコープ設定は公開しない。
   ファイル名や部品名自体が機密の場合もあるので、他リポジトリに転用する際は artifact のアクセス範囲を確認する。
@@ -511,6 +512,7 @@ CI失敗によってPRのマージを強制的に止めるには管理者が必�
 ```bash
 python -m unittest discover -s tests -p test_ci_audit.py -v
 python -m unittest discover -s tests -p test_ci_install_dependencies.py -v
+python -m unittest discover -s tests -p test_ci_sast.py -v
 ```
 
 ## 結果の読み方
