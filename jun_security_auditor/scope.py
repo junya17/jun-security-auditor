@@ -1,4 +1,4 @@
-"""Only locally configured targets are accepted; API callers cannot set URLs or paths."""
+"""Only explicitly authorized targets are accepted; normal audit callers cannot set URLs or paths."""
 import json
 import ipaddress
 import re

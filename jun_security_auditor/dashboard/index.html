@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>jun-security-auditor | Local dashboard</title>
+<link rel="stylesheet" href="/dashboard/style.css">
+<script src="/dashboard/app.js" defer></script>
+</head>
+<body>
+<header class="top"><div class="brand"><span class="mark" aria-hidden="true">J</span><div><strong>jun-security-auditor</strong><small>LOCAL SECURITY DASHBOARD</small></div></div><span id="connection" class="pill">未接続</span></header>
+<main>
+<section id="login" class="panel login">
+  <h1>ローカル診断</h1>
+  <p>起動時にターミナルに表示されたセッショントークンを入力してください。</p>
+  <form id="login-form">
+    <label for="token">セッショントークン</label>
+    <div class="action-row"><input id="token" type="password" minlength="32" required autocomplete="off" autocapitalize="off" spellcheck="false"><button type="submit">接続</button></div>
+  </form>
+</section>
+<p id="notice" role="status" aria-live="polite"></p>
+<div id="work" hidden>
+  <div class="workspace-title"><div><h1>セキュリティ診断</h1><p>許可済みの対象だけを検査します。</p></div><button id="logout" class="secondary">切断</button></div>
+  <div class="layout">
+    <aside class="panel">
+      <h2>診断対象</h2>
+      <label for="target">登録済み対象</label>
+      <select id="target"></select>
+      <button id="scan" class="wide">診断を開始</button>
+      <button id="sbom" class="secondary wide">SBOMを保存</button>
+      <hr>
+      <h2>対象を登録</h2>
+      <p id="registration-note" class="muted">起動時に指定した許可ディレクトリ内の相対パスを入力します。</p>
+      <form id="register-form">
+        <label for="id">対象名 <span>必須</span></label><input id="id" maxlength="64" pattern="[a-zA-Z0-9_-]+" placeholder="my-app" required>
+        <label for="url">URL</label><input id="url" type="url" maxlength="2048" placeholder="https://example.com">
+        <label class="check"><input id="loopback" type="checkbox"> localhost / ループバック検査を許可</label>
+        <label for="source">ソースの相対パス</label><input id="source" placeholder="jun-auth-lab" maxlength="4096">
+        <details><summary>依存関係・KEVの証拠ファイル</summary>
+          <label for="dependency">pip-audit JSON</label><input id="dependency" placeholder="reports/dependencies.json" maxlength="4096">
+          <label for="kev">CISA KEV JSON</label><input id="kev" placeholder="reports/kev.json" maxlength="4096">
+        </details>
+        <label class="check"><input id="authorized" type="checkbox" required> この対象を所有している、または検査の明示的な許可を得ています。</label>
+        <button type="submit" class="wide">許可リストに登録</button>
+      </form>
+    </aside>
+    <section class="results">
+      <div class="metric-grid">
+        <div class="metric good"><span>PASS</span><strong id="pass">—</strong></div>
+        <div class="metric warn"><span>WARNING</span><strong id="warning">—</strong></div>
+        <div class="metric bad"><span>DANGER</span><strong id="danger">—</strong></div>
+        <div class="metric unknown"><span>未検証</span><strong id="unverified">—</strong></div>
+      </div>
+      <section class="panel">
+        <div class="result-head"><div><h2>診断結果</h2><p id="result-title">対象を選択して診断を開始</p></div><button id="download" class="secondary" disabled>JSON保存</button></div>
+        <label for="filter" class="filter-label">表示する判定</label>
+        <select id="filter"><option value="all">すべて</option><option value="danger">DANGER</option><option value="warning">WARNING</option><option value="unverified">未検証</option><option value="pass">PASS</option></select>
+        <div id="findings" class="findings"><p class="empty">診断結果がここに表示されます。</p></div>
+      </section>
+      <section class="panel"><h2>検査の範囲</h2><p>HTTPS・TLS、HTTPヘッダー、秘密情報候補、ファイル権限、依存関係、KEV照合。</p><p>外部脆弱性サービスの問い合わせはここでは実行しません。依存関係・KEVは取得済みJSONが必要です。安全性を保証するものではありません。</p><ul id="limitations"></ul></section>
+    </section>
+  </div>
+</div>
+</main>
+<footer>ローカル専用 · セッショントークンはブラウザに保存しません</footer>
+</body>
+</html>

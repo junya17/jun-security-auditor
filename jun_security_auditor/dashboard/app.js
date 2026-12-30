@@ -1,0 +1,117 @@
+"use strict";
+const byId = id => document.getElementById(id);
+const statuses = {pass:["PASS","good"],warning:["WARNING","warn"],danger:["DANGER","bad"],unverified:["未検証","unknown"]};
+let token = "", report = null, busy = false, registrationEnabled = false;
+const notice = (message, error=false) => { byId("notice").textContent = message; byId("notice").classList.toggle("error",error); };
+function controls(){
+  const hasTarget = !!byId("target").value;
+  byId("scan").disabled = busy || !hasTarget;
+  byId("sbom").disabled = busy || !hasTarget;
+  byId("target").disabled = busy;
+  byId("logout").disabled = busy;
+  for(const element of byId("register-form").elements) element.disabled = busy || !registrationEnabled;
+}
+async function request(path, method="GET", body){
+  const headers = {Authorization:"Bearer "+token};
+  if(body !== undefined) headers["Content-Type"]="application/json";
+  const response = await fetch(path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:"no-store",credentials:"omit",redirect:"error"});
+  if(!response.ok){
+    const message = {400:"入力値・許可範囲を確認してください。",401:"トークンが正しくありません。",403:"許可されていない操作です。",404:"対象は許可リストに存在しません。",409:"対象名が重複しているか、設定が変更されました。",422:"入力形式と許可確認を確認してください。",429:"他の操作が実行中です。",503:"ローカル認証が未設定です。"}[response.status] || "処理に失敗しました。";
+    throw new Error(message);
+  }
+  return response.json();
+}
+function element(tag,text,style){
+  const node = document.createElement(tag);
+  node.textContent=text;
+  if(style) node.className=style;
+  return node;
+}
+async function refresh(selected){
+  const data=await request("/v1/targets"), config=await request("/v1/dashboard/config");
+  const select=byId("target");
+  select.replaceChildren();
+  for(const name of data.targets) {
+    const option=element("option",name); option.value=name; select.append(option);
+  }
+  if(!data.targets.length){const option=element("option","登録対象なし");option.value="";select.append(option);}
+  if(selected && data.targets.includes(selected)) select.value=selected;
+  registrationEnabled=config.registration_enabled===true;
+  byId("registration-note").textContent=registrationEnabled?"許可ディレクトリ内の相対パス。URL、ソース、依存JSONのどれか1つ以上を登録。":"読み取り専用モードです。登録するには dashboard コマンドで起動してください。";
+  controls();
+}
+function clearReport(){
+  report=null;
+  for(const status of Object.keys(statuses)) byId(status).textContent="—";
+  byId("result-title").textContent="対象を選択して診断を開始";
+  byId("download").disabled=true;
+  byId("findings").replaceChildren(element("p","診断結果がここに表示されます。","empty"));
+  byId("limitations").replaceChildren();
+}
+function renderReport(){
+  if(!report)return;
+  for(const status of Object.keys(statuses)) byId(status).textContent=String(report.summary[status]??0);
+  byId("result-title").textContent=String(report.target??byId("target").value)+" · "+String(report.observed_at??"");
+  byId("download").disabled=false;
+  const filter=byId("filter").value;
+  const list=byId("findings");
+  list.replaceChildren();
+  const findings=(report.findings||[]).filter(f=>filter==="all"||f.status===filter);
+  const priority={danger:0,warning:1,unverified:2,pass:3};
+  findings.sort((a,b)=>(priority[a.status]??4)-(priority[b.status]??4));
+  for(const f of findings){
+    const row=element("article","","finding"), top=element("div","","finding-top");
+    const [label,style]=statuses[f.status]||["UNKNOWN","unknown"];
+    top.append(element("span",label,"status "+style),element("strong",String(f.check)));
+    row.append(top,element("p",String(f.evidence??"")),element("p",String(f.recommendation??""),"recommendation"));
+    list.append(row);
+  }
+  if(!findings.length) list.append(element("p","該当する所見はありません。","empty"));
+  byId("limitations").replaceChildren(...(report.limitations||[]).map(x=>element("li",String(x))));
+}
+function download(data,name){
+  const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
+  const link=document.createElement("a");link.href=url;link.download=name;link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+async function operation(fn){
+  if(busy)return;
+  busy=true;controls();notice("処理中…");
+  try{await fn();}catch(e){notice(e.message||"処理に失敗しました。",true);}
+  finally{busy=false;controls();}
+}
+byId("login-form").addEventListener("submit",async event=>{
+  event.preventDefault();
+  const button=event.target.querySelector("button");
+  if(button.disabled)return;
+  button.disabled=true;token=byId("token").value.trim();
+  try{await refresh();byId("token").value="";byId("login").hidden=true;byId("work").hidden=false;byId("connection").textContent="接続済み";notice("接続しました。");}
+  catch(e){token="";notice(e.message,true);}
+  finally{button.disabled=false;}
+});
+byId("logout").addEventListener("click",()=>{
+  token="";registrationEnabled=false;clearReport();byId("work").hidden=true;byId("login").hidden=false;byId("connection").textContent="未接続";byId("token").value="";notice("切断しました。");
+});
+byId("target").addEventListener("change",clearReport);
+byId("filter").addEventListener("change",renderReport);
+byId("register-form").addEventListener("submit",event=>{
+  event.preventDefault();
+  operation(async()=>{
+    const body={target_id:byId("id").value.trim(),authorized:byId("authorized").checked,loopback:byId("loopback").checked};
+    for(const [key,id] of [["url","url"],["source","source"],["dependency_report","dependency"],["kev_catalog","kev"]]){
+      const value=byId(id).value.trim();if(value)body[key]=value;
+    }
+    const registered=await request("/v1/dashboard/targets","POST",body);
+    event.target.reset();await refresh(registered.target);clearReport();notice("許可リストに登録しました。");
+  });
+});
+byId("scan").addEventListener("click",()=>operation(async()=>{
+  clearReport();
+  report=await request("/v1/audit/"+encodeURIComponent(byId("target").value),"POST");
+  renderReport();notice("診断完了。未検証項目も確認してください。");
+}));
+byId("download").addEventListener("click",()=>{if(report)download(report,"jun-audit-"+byId("target").value+".json");});
+byId("sbom").addEventListener("click",()=>operation(async()=>{
+  const data=await request("/v1/sbom/"+encodeURIComponent(byId("target").value));
+  download(data,"jun-sbom-"+byId("target").value+".json");notice("SBOMを生成しました。部品一覧の限界も確認してください。");
+}));

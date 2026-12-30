@@ -19,5 +19,8 @@ jun-audit = "jun_security_auditor.cli:main"
 [tool.setuptools.packages.find]
 include = ["jun_security_auditor*"]
 
+[tool.setuptools.package-data]
+jun_security_auditor = ["dashboard/*.html", "dashboard/*.css", "dashboard/*.js"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

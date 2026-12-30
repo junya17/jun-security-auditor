@@ -22,8 +22,26 @@ def main(argv=None):
     bom.add_argument("--scope",type=Path,required=True)
     bom.add_argument("target")
     bom.add_argument("--output",type=Path,required=True)
+    dash=sub.add_parser("dashboard",help="Start local browser dashboard with authenticated registration")
+    dash.add_argument("--root",type=Path,required=True,help="Approved project/evidence directory")
+    dash.add_argument("--scope",type=Path,default=Path.home()/".config/jun-security-auditor/scope.json")
+    dash.add_argument("--port",type=int,default=8767)
     a=p.parse_args(argv)
     try:
+        if a.command=="dashboard":
+            import secrets
+            import uvicorn
+            from .api import create_app
+            from .registration import ScopeRegistry, initialize_scope
+            if not 1024 <= a.port <= 65535 or not a.root.is_dir():
+                raise ValueError("Invalid dashboard root or port")
+            initialize_scope(a.scope)
+            registry=ScopeRegistry(a.scope,a.root)
+            token=secrets.token_urlsafe(32)
+            print(f"Dashboard: http://127.0.0.1:{a.port}/dashboard",flush=True)
+            print(f"Local session token (do not share): {token}",flush=True)
+            uvicorn.run(create_app(token=token,registry=registry),host="127.0.0.1",port=a.port,proxy_headers=False,access_log=False)
+            return 0
         if a.command=="dependency-audit":
             if a.output.exists() or a.output.is_symlink():
                 raise ValueError("Output already exists")

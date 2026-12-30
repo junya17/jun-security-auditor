@@ -2,39 +2,144 @@ import os
 import secrets
 import threading
 from pathlib import Path
-from fastapi import FastAPI, Header, HTTPException, Depends
+from fastapi import FastAPI, Header, HTTPException, Depends, Request
+from fastapi.responses import FileResponse, RedirectResponse, JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from .scope import load_scope, Target
 from .engine import audit
+from .registration import Registration, ScopeRegistry, RegistrationConflict
+from .supply_chain import sbom
 
-def create_app(targets: dict[str, Target] | None=None, token: str | None=None) -> FastAPI:
+ASSETS = Path(__file__).parent / "dashboard"
+CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+
+def create_app(targets: dict[str, Target] | None=None, token: str | None=None,
+               registry: ScopeRegistry | None=None) -> FastAPI:
     config=os.environ.get("JUN_AUDIT_SCOPE")
-    targets=targets if targets is not None else (load_scope(Path(config)) if config else {})
+    targets=registry.targets if registry is not None else (targets if targets is not None else (load_scope(Path(config)) if config else {}))
     token=token if token is not None else os.environ.get("JUN_AUDIT_TOKEN","")
     app=FastAPI(title="jun-security-auditor",version="0.2.0")
     app.add_middleware(TrustedHostMiddleware,allowed_hosts=["localhost","127.0.0.1","[::1]"])
     gate=threading.Lock()
+
+    @app.middleware("http")
+    async def security_headers(request, call_next):
+        response = None
+        if request.method == "POST" and request.url.path == "/v1/dashboard/targets":
+            expected = f"{request.url.scheme}://{request.headers.get('host', '')}"
+            try:
+                size = int(request.headers.get("content-length", "-1"))
+            except ValueError:
+                size = -1
+            if request.headers.get("origin") != expected:
+                response = JSONResponse({"detail":"Cross-origin request denied"},status_code=403)
+            elif size < 0 or size > 24576:
+                response = JSONResponse({"detail":"Registration request size invalid"},status_code=413)
+            elif request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+                response = JSONResponse({"detail":"JSON required"},status_code=415)
+        if response is None:
+            response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        if request.url.path == "/" or request.url.path.startswith("/dashboard"):
+            response.headers["Content-Security-Policy"] = CSP
+        return response
+
     def auth(authorization: str | None=Header(default=None)):
         if len(token)<32:
             raise HTTPException(503,"Configure a random API token of at least 32 characters")
         if not authorization or not secrets.compare_digest(authorization.encode(),("Bearer "+token).encode()):
             raise HTTPException(401,"Unauthorized",headers={"WWW-Authenticate":"Bearer"})
+
+    def same_origin(request: Request, required=False):
+        origin = request.headers.get("origin")
+        expected = f"{request.url.scheme}://{request.headers.get('host', '')}"
+        if (required or origin is not None) and origin != expected:
+            raise HTTPException(403,"Cross-origin request denied")
+
+    @app.get("/",include_in_schema=False)
+    def home():
+        return RedirectResponse("/dashboard")
+
+    @app.get("/dashboard",include_in_schema=False)
+    def dashboard():
+        return FileResponse(ASSETS/"index.html",media_type="text/html")
+
+    @app.get("/dashboard/app.js",include_in_schema=False)
+    def dashboard_js():
+        return FileResponse(ASSETS/"app.js",media_type="application/javascript")
+
+    @app.get("/dashboard/style.css",include_in_schema=False)
+    def dashboard_css():
+        return FileResponse(ASSETS/"style.css",media_type="text/css")
+
     @app.get("/health")
     def health():
         return {"status":"ok","configured":bool(targets) and len(token)>=32}
+
     @app.get("/v1/targets",dependencies=[Depends(auth)])
     def index():
         return {"targets":sorted(targets)}
+
+    @app.get("/v1/dashboard/config",dependencies=[Depends(auth)])
+    def dashboard_config():
+        return {"registration_enabled":registry is not None}
+
+    @app.post("/v1/dashboard/targets",status_code=201,dependencies=[Depends(auth)])
+    def register(data: Registration, request: Request):
+        nonlocal targets
+        same_origin(request,required=True)
+        if registry is None:
+            raise HTTPException(403,"Registration disabled; start dashboard with an approved root")
+        if not gate.acquire(blocking=False):
+            raise HTTPException(429,"Another operation is running")
+        try:
+            targets=registry.add(data)
+            return {"target":data.target_id}
+        except RegistrationConflict:
+            raise HTTPException(409,"Target exists or scope changed; restart if externally modified")
+        except (OSError, ValueError, RuntimeError):
+            raise HTTPException(400,"Invalid registration: check authorization, URL and approved relative paths")
+        finally:
+            gate.release()
+
     @app.post("/v1/audit/{target_id}",dependencies=[Depends(auth)])
-    def run(target_id: str):
+    def run(target_id: str, request: Request):
+        same_origin(request)
         if target_id not in targets:
             raise HTTPException(404,"Target not authorized in local scope")
         if not gate.acquire(blocking=False):
             raise HTTPException(429,"Audit already running")
         try:
-            return audit(target_id,targets[target_id])
+            target=targets[target_id]
+            if registry is not None:
+                try:
+                    registry.authorize_paths(target)
+                except (OSError, ValueError, RuntimeError):
+                    raise HTTPException(403,"Configured path is unavailable or outside approved root")
+            return audit(target_id,target)
         finally:
             gate.release()
+
+    @app.get("/v1/sbom/{target_id}",dependencies=[Depends(auth)])
+    def export(target_id: str):
+        if target_id not in targets:
+            raise HTTPException(404,"Target not authorized in local scope")
+        if not gate.acquire(blocking=False):
+            raise HTTPException(429,"Another operation is running")
+        try:
+            target=targets[target_id]
+            if registry is not None:
+                try:
+                    registry.authorize_paths(target)
+                except (OSError, ValueError, RuntimeError):
+                    raise HTTPException(403,"Configured path is unavailable or outside approved root")
+            return sbom(target.source,target.dependency_report)
+        finally:
+            gate.release()
+
     return app
 
 def app_factory():
