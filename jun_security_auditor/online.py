@@ -6,6 +6,7 @@ import ssl
 from .model import Finding as F, report
 from .supply_chain import inventory
 from .venv_inventory import installed_packages
+from .advisory import enrich
 
 MAX_PACKAGES = 200
 MAX_RESPONSE = 2 * 1024 * 1024
@@ -34,7 +35,7 @@ def query_osv(queries):
         connection.close()
 
 
-def online_audit(target_id, target):
+def online_audit(target_id, target, *, include_details=False):
     """Do not install, execute, resolve, or upload project files."""
     findings = []
     # Source inventory takes priority; imported snapshots are explicitly optional.
@@ -64,6 +65,7 @@ def online_audit(target_id, target):
              "status": "unverified", "fully_queried": False, "advisory_count": None}
             for ecosystem, name, version in selected]
     checked = matched = 0
+    matches = {}
     partial = False
     if selected:
         queries = [{"package": {"name": name, "ecosystem": ECOSYSTEM[ecosystem]},
@@ -98,6 +100,8 @@ def online_audit(target_id, target):
                     checked += 1
                 matched += len(ids)
                 for aid in ids:
+                    if include_details:
+                        matches.setdefault(aid, set()).add((ecosystem, name, version))
                     if len(findings) < MAX_FINDINGS:
                         findings.append(F("dependency.online.match", "danger",
                             f"{ecosystem}: {name} {version}: {aid}",
@@ -115,7 +119,17 @@ def online_audit(target_id, target):
     if issues:
         findings.append(F("dependency.online.coverage", "unverified", " ".join(sorted(set(issues))),
                           "Provide supported exact version evidence; investigate omitted dependencies separately."))
+    details, detail_summary = ([], None)
+    if include_details:
+        details, detail_summary = enrich(matches)
+        if detail_summary["unverified"]:
+            findings.append(F("dependency.online.details", "unverified",
+                f'{detail_summary["unverified"]} matched advisory IDs lack verified detail.',
+                "Review the original OSV IDs separately. Match results are unchanged."))
     result = report(target_id, findings)
+    if include_details:
+        result["advisory_details"] = details
+        result["advisory_detail_summary"] = detail_summary
     result["mode"] = "dependency-online"
     result["components"] = rows
     result["component_inventory"] = {"detected": len(keys), "listed": len(rows),
@@ -124,7 +138,7 @@ def online_audit(target_id, target):
         "Only exact identities in root requirements.txt, npm package-lock v2/v3, supplied pip-audit JSON or conventional local virtual-environment metadata.",
         "OSV receives package ecosystem, name and version, including potentially private package names.",
         "No project execution, dependency resolution or installation. Virtual-environment metadata does not prove actual usage, authenticity or deployment; global, custom, legacy and editable packages may be absent.",
-        "OSV batch IDs only: no CVSS, fix-version, exploitability or CISA KEV evaluation.",
+        "Optional detail lookup shows published description, aliases, CWE, severity labels/vectors and matching-package fixed events if supplied. No CVSS score calculation, safe-upgrade resolution, root-cause inference, exploitability or CISA KEV evaluation; original match counts are not deduplicated by aliases.",
         "No matches means no matches in the queried database at this time, not proof of safety."
     ]
     return result
