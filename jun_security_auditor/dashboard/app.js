@@ -6,6 +6,7 @@ const notice = (message, error=false) => { byId("notice").textContent = message;
 function controls(){
   const hasTarget = !!byId("target").value;
   byId("scan").disabled = busy || !hasTarget;
+  byId("sast").disabled = busy || !hasTarget || !registrationEnabled;
   byId("online").disabled = busy || !hasTarget || !registrationEnabled;
   byId("include-details").disabled = busy || !hasTarget || !registrationEnabled;
   byId("include-kev").disabled = busy || !hasTarget || !registrationEnabled || !byId("include-details").checked;
@@ -51,6 +52,8 @@ function clearReport(){
   report=null;
   for(const status of Object.keys(statuses)) byId(status).textContent="—";
   byId("result-title").textContent="対象を選択して診断を開始";
+  byId("sast-meta").hidden=true;
+  byId("sast-meta").textContent="";
   byId("download").disabled=true;
   byId("print-report").disabled=true;
   byId("findings").replaceChildren(element("p","診断結果がここに表示されます。","empty"));
@@ -140,7 +143,10 @@ function renderRisk(){
 function renderReport(){
   if(!report)return;
   for(const status of Object.keys(statuses)) byId(status).textContent=String(report.summary[status]??0);
-  byId("result-title").textContent=(report.mode==="dependency-online"?"オンライン依存検査 · ":"")+String(report.target??byId("target").value)+" · "+String(report.observed_at??"");
+  byId("result-title").textContent=(report.mode==="dependency-online"?"オンライン依存検査 · ":report.mode==="sast"?"ソースコード静的解析 · ":"")+String(report.target??byId("target").value)+" · "+String(report.observed_at??"");
+  const sastMeta=byId("sast-meta"), stat=report.sast_summary;
+  sastMeta.hidden=!stat;
+  sastMeta.textContent=stat?"検査ファイル "+stat.checked+" 件（Python "+stat.python+" / JS "+stat.javascript+" / HTML "+stat.html+"） · 候補 "+stat.candidates+" 件 · "+(stat.partial?"一部未検証":"選択ルールの範囲内")+"。脆弱性確定ではありません。":"";
   byId("download").disabled=false;
   byId("print-report").disabled=false;
   const filter=byId("filter").value;
@@ -178,7 +184,7 @@ async function refreshHistory(){
     const data=await request("/v1/dashboard/history/"+encodeURIComponent(byId("target").value));
     for(const item of data.records){
       const tr=element("tr",""), date=element("td",new Date(item.observed_at).toLocaleString("ja-JP"));
-      date.append(element("small",item.mode==="dependency-online"?"オンライン依存検査":"通常診断"));
+      date.append(element("small",item.mode==="dependency-online"?"オンライン依存検査":item.mode==="sast"?"ソースコード静的解析":"通常診断"));
       tr.append(date,element("td",item.summary.pass+" / "+item.summary.warning),element("td",item.summary.danger+" / "+item.summary.unverified),element("td",describeChanges(item.changes)));list.append(tr);
     }
     const latest=data.records.find(r=>r.mode==="dependency-online");
@@ -241,6 +247,11 @@ byId("scan").addEventListener("click",()=>operation(async()=>{
   report=await request("/v1/audit/"+encodeURIComponent(byId("target").value),"POST");
   await afterScan("診断完了。未検証項目も確認してください。");
 }));
+byId("sast").addEventListener("click",()=>operation(async()=>{
+  clearReport();
+  report=await request("/v1/dashboard/sast/"+encodeURIComponent(byId("target").value),"POST");
+  await afterScan("静的解析完了。候補は手動で確認してください。");
+}));
 byId("include-details").addEventListener("change",controls);
 byId("online").addEventListener("click",()=>{
   const includeDetails=byId("include-details").checked;
@@ -252,7 +263,7 @@ byId("online").addEventListener("click",()=>{
     await afterScan("オンライン依存検査完了。未検証項目も確認してください。");
   });
 });
-byId("download").addEventListener("click",()=>{if(report)download(report,"jun-audit-"+(report.mode==="dependency-online"?"online-":"")+byId("target").value+".json");});
+byId("download").addEventListener("click",()=>{if(report)download(report,"jun-audit-"+(report.mode==="dependency-online"?"online-":report.mode==="sast"?"sast-":"")+byId("target").value+".json");});
 byId("sbom").addEventListener("click",()=>operation(async()=>{
   const data=await request("/v1/sbom/"+encodeURIComponent(byId("target").value));
   download(data,"jun-sbom-"+byId("target").value+".json");notice("SBOMを生成しました。部品一覧の限界も確認してください。");

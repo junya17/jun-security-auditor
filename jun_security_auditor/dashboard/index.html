@@ -27,6 +27,7 @@
       <label for="target">登録済み対象</label>
       <select id="target"></select>
       <button id="scan" class="wide">診断を開始</button>
+      <button id="sast" class="secondary wide">静的解析（SAST）</button>
       <label class="check"><input type="checkbox" id="include-details" checked> 脆弱性の詳細も取得（OSV）</label>
       <label class="check"><input type="checkbox" id="include-kev" checked> CISA KEVで悪用確認情報を照合</label>
       <button id="online" class="secondary wide">依存ライブラリをオンライン検査</button>
@@ -55,7 +56,7 @@
         <div class="metric unknown"><span>未検証</span><strong id="unverified">—</strong></div>
       </div>
       <section class="panel">
-        <div class="result-head"><div><h2>診断結果</h2><p id="result-title">対象を選択して診断を開始</p></div><div class="export-actions"><button id="download" class="secondary" disabled>JSON保存</button> <button id="print-report" class="secondary" disabled>PDF保存 / 印刷</button></div></div>
+        <div class="result-head"><div><h2>診断結果</h2><p id="result-title">対象を選択して診断を開始</p><p id="sast-meta" hidden></p></div><div class="export-actions"><button id="download" class="secondary" disabled>JSON保存</button> <button id="print-report" class="secondary" disabled>PDF保存 / 印刷</button></div></div>
         <label for="filter" class="filter-label">表示する判定</label>
         <select id="filter"><option value="all">すべて</option><option value="danger">DANGER</option><option value="warning">WARNING</option><option value="unverified">未検証</option><option value="pass">PASS</option></select>
         <div id="findings" class="findings"><p class="empty">診断結果がここに表示されます。</p></div>
@@ -79,7 +80,7 @@
         <h2>脆弱性の詳細情報</h2><p id="advisory-summary"></p>
         <div id="advisory-details"></div>
       </section>
-      <section class="panel"><h2>検査の範囲</h2><p>HTTPS・TLS、HTTPヘッダー、秘密情報候補、ファイル権限、依存関係、KEV照合。</p><p>通常診断は外部脆弱性サービスに問い合わせません。オンライン依存検査を選択した場合のみOSVへパッケージ名・バージョンを送信します。通常のKEV照合には取得済みJSONが必要です。オンライン照合は明示的に有効にした場合のみ実行します。安全性を保証するものではありません。</p><ul id="limitations"></ul></section>
+      <section class="panel"><h2>検査の範囲</h2><p>HTTPS・TLS、HTTPヘッダー、秘密情報候補、ファイル権限、依存関係、KEV照合、任意のソースコード静的解析（SAST）。</p><p>通常診断は外部脆弱性サービスに問い合わせません。オンライン依存検査を選択した場合のみOSVへパッケージ名・バージョンを送信します。通常のKEV照合には取得済みJSONが必要です。オンライン照合は明示的に有効にした場合のみ実行します。安全性を保証するものではありません。</p><ul id="limitations"></ul></section>
     </section>
   </div>
 </div>
