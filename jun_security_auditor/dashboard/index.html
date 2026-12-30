@@ -55,10 +55,16 @@
         <div class="metric unknown"><span>未検証</span><strong id="unverified">—</strong></div>
       </div>
       <section class="panel">
-        <div class="result-head"><div><h2>診断結果</h2><p id="result-title">対象を選択して診断を開始</p></div><button id="download" class="secondary" disabled>JSON保存</button></div>
+        <div class="result-head"><div><h2>診断結果</h2><p id="result-title">対象を選択して診断を開始</p></div><div class="export-actions"><button id="download" class="secondary" disabled>JSON保存</button> <button id="print-report" class="secondary" disabled>PDF保存 / 印刷</button></div></div>
         <label for="filter" class="filter-label">表示する判定</label>
         <select id="filter"><option value="all">すべて</option><option value="danger">DANGER</option><option value="warning">WARNING</option><option value="unverified">未検証</option><option value="pass">PASS</option></select>
         <div id="findings" class="findings"><p class="empty">診断結果がここに表示されます。</p></div>
+      </section>
+      <section class="panel" id="history-panel" hidden>
+        <div class="result-head"><h2>診断履歴・新規一致通知</h2><button id="history-refresh" class="secondary">更新</button></div>
+        <p id="history-note">同じ対象・診断方式の前回と比較します。新規一致は新規公表や実際の悪用を意味しません。</p>
+        <div id="history-alert" role="status"></div>
+        <div class="component-scroll"><table class="component-table"><thead><tr><th>日時 / モード</th><th>PASS / WARN</th><th>DANGER / 未検証</th><th>前回との差分</th></tr></thead><tbody id="history-rows"></tbody></table></div>
       </section>
       <section class="panel" id="component-panel" hidden>
         <h2>ライブラリ一覧</h2><p id="component-summary"></p>
@@ -73,7 +79,7 @@
         <h2>脆弱性の詳細情報</h2><p id="advisory-summary"></p>
         <div id="advisory-details"></div>
       </section>
-      <section class="panel"><h2>検査の範囲</h2><p>HTTPS・TLS、HTTPヘッダー、秘密情報候補、ファイル権限、依存関係、KEV照合。</p><p>通常診断は外部脆弱性サービスに問い合わせません。オンライン依存検査を選択した場合のみOSVへパッケージ名・バージョンを送信します。KEV照合には取得済みJSONが必要です。安全性を保証するものではありません。</p><ul id="limitations"></ul></section>
+      <section class="panel"><h2>検査の範囲</h2><p>HTTPS・TLS、HTTPヘッダー、秘密情報候補、ファイル権限、依存関係、KEV照合。</p><p>通常診断は外部脆弱性サービスに問い合わせません。オンライン依存検査を選択した場合のみOSVへパッケージ名・バージョンを送信します。通常のKEV照合には取得済みJSONが必要です。オンライン照合は明示的に有効にした場合のみ実行します。安全性を保証するものではありません。</p><ul id="limitations"></ul></section>
     </section>
   </div>
 </div>

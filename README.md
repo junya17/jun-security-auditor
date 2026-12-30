@@ -1,4 +1,4 @@
-# jun-security-auditor v0.4.0
+# jun-security-auditor v0.5.0
 
 AIで開発したWebアプリを自分で診断するための、防御側の研究プロトタイプ。
 Python 3.11+ / FastAPI / pytest。攻撃・クローリング・認証情報の送信は行わない。
@@ -121,6 +121,59 @@ jun-audit scan --scope scope.local.json my-app --json
 3 = 実行/設定エラー。CLI引数不正はargparseの2。
 
 
+## v0.5.0: 診断履歴・差分・定期監視・PDF保存
+
+### 履歴を有効にする（任意）
+
+従来の起動コマンドも引き続き使用できる。履歴を保存する場合だけ、所有者専用のディレクトリを指定する。
+
+```bash
+jun-audit dashboard --root ~/Desktop --history ~/.config/jun-security-auditor/history
+```
+
+通常診断・オンライン依存検査の完了時に、日時、判定件数、オンライン検査の完全固定パッケージ識別子・照会状態・一致IDをSQLiteに保存する。ダッシュボードの「診断履歴・新規一致通知」から最新30件を確認できる。対象の設定・許可root・scopeファイル・診断方式が同一の場合だけ前回と比較する。既存の許可リスト、Bearer認証、Host/Origin制限、オンライン検査ごとの明示的な通信同意を維持する。読み取り専用APIでは履歴無効。
+
+- 初回は基準記録。以後はPASS/WARNING/DANGER/未検証の所見件数の差分と、オンライン検査ではパッケージの種類・名前・版・アドバイザリIDの完全一致単位の増減を表示する。別名統合後のグループ数とは別指標。
+- 新規一致は前回と比較して新たに観測されたIDであり、新規公表や実際の悪用を意味しない。前回の照会範囲が不完全なら「不明」に分類する。同一版が完全照会されていない場合、以前の一致を修正済みとは判断しない。版の増減も観測情報に限定する。
+- 最大200履歴を全対象・全モードで共有、古いものから自動削除。1記録1 MiB、最大200部品・1000一致ID、差分一覧は各50件まで（件数は別表示）。保存は原子的なSQLiteトランザクション。保存失敗時は診断結果を維持し、失敗を画面に通知。
+- 所見の本文、ソースコード、ファイルパス、URL、認証情報、脆弱性の長文説明、CVSS/KEV詳細は保存しない。対象の設定から導くハッシュと必要最小限のメタデータのみ。SQLiteは**暗号化されない**。所有者のみアクセスできるディレクトリ/DB（通常0700/0600）を要求し、シンボリックリンク・非通常ファイル・複数ハードリンクを拒否する。同一OSユーザーによる改変への耐性や削除データの安全消去は保証しない。リポジトリ外に置き、バックアップ・共有にも注意する。
+- 保存した履歴は完全な過去レポートの再表示ではない。完全なレポートが必要なら診断時にJSON保存する。
+
+### 定期監視（明示同意・前景プロセス）
+
+対象名を登録してから別のターミナルで実行する。例では60分ごと（診断完了後の待機時間）にオンライン依存検査を繰り返す。
+
+```bash
+jun-audit monitor --root ~/Desktop --history ~/.config/jun-security-auditor/history --allow-network --interval-minutes 60 kenseki
+```
+
+`--allow-network` は監視停止までOSVへのパッケージの種類・名前・版の反復送信を許可する（非公開パッケージ名を含みうる）。各回の開始前にscopeと許可パスを再読込し、対象設定の変更・削除で停止。診断結果と新規一致のALERTをターミナルに出すほか、同じ履歴ストアを使うダッシュボードを更新して確認できる。監視のオンライン検査には詳細OSV照会やKEV照合を使わないため、詳細に基づく優先度の変動は比較しない。最低15分、最大7日。Ctrl+Cで停止。1回だけ実行する `--once` は外部スケジューラから利用可能（終了コード0/1/2/3）。起動時に自動常駐する仕組み、メール・OS通知、クラウド通知は未実装。Macのスリープやプロセス終了中に診断しない。ダッシュボードとの同時監視では保存完了順で比較するため、重複実行は避ける。
+
+### PDFレポート
+
+現在表示中の診断結果で「PDF保存 / 印刷」を押し、OSの印刷ダイアログからPDF保存を選択する。印刷用CSSで入力操作・履歴一覧を除外し、全判定・ライブラリ・詳細・優先順位・限界を印刷対象にする。外部サービスやPDFライブラリ不要。PDFはブラウザの印刷機能を使い、サーバーで生成するPDFファイルではない。保存前にファイルパスやパッケージ名などの機密を確認する。
+
+### 検証状況
+
+履歴・差分・定期監視・認証・範囲変更/通信失敗時の扱いについて追加unittest 10件成功。ローカルで実行可能なunittestは70件中69成功・CVSS実ライブラリなしで1skip。pytest未導入によりpytest依存の既存モジュールはローカルで未実行。JS構文チェック・Pythonコンパイル成功。GitHub Actionsのpush/PRでTests・Security auditがすべて成功。PRのPython 3.11/3.12各102テスト成功（各1警告）。実機検証の範囲は以下を参照。履歴の暗号化、通知配信・常駐サービス、過去の完全レポート再構築、SASTは未実装。
+
+### 実機検証 / Owner-operated macOS validation (2026-12-30)
+
+所有者提供のダッシュボード画面とターミナル出力に基づく手動確認（独立再現・生のSQLite/OSV応答の検証ではない）。
+
+| 項目 | 観測された結果 |
+|---|---|
+| 通常診断履歴 | 8記録、初回基準と以後の差分0を表示。各回PASS 2 / WARNING 0 / DANGER 0 / 未検証9 |
+| オンライン依存検査履歴 | 2記録、初回基準を通常診断と分離。各回DANGER 24 / 未検証1、再検査の新規一致・構成差分とも0 |
+| monitor起動 | 15分間隔を指定して起動、初回診断の出力と基準保存を確認。PASS 1 / WARNING 0 / DANGER 0 / 未検証0 |
+
+DANGERは所見件数であり、固有CVE数ではない。初回監視の `comparison_complete: false` は基準記録がないことに対応する。非一致は安全性を保証しない。通常診断とオンライン診断の結果を直接比較しない。
+
+**English:** Owner-provided macOS screenshots show eight standard scan records and two online dependency scan records, separate per-mode baselines and an unchanged comparison. The monitor command started with a 15-minute interval and saved its initial baseline. This is evidence of the initial real-world workflow, not a verification of subsequent scheduled execution or actual new advisory alerts.
+
+**未確認:** 第2回以降の自動実行ログ、正の新規一致通知、バージョン変化時の実機差分、実PDF生成とレイアウト、自動ブラウザE2Eは未確認。スクリーンショットや端末の生ログは公開しない。
+
+
 ## v0.4.0: リスク評価・優先順位
 
 オンライン依存検査で詳細取得を有効にすると、元の一致IDとその件数を保持したまま、同一エコシステム・パッケージ名・完全固定バージョン内の明示的なOSV `aliases` の接続関係だけでグループ化する。別パッケージや単なる `related` を統合しない。詳細が未取得なら別名の照合範囲も部分的。グループ数は重複のないCVE数と同義ではない。
@@ -129,7 +182,7 @@ jun-audit scan --scope scope.local.json my-app --json
 - CISA KEV照合を明示的に有効にした場合だけ、公開JSONを固定のCISA公式HTTPS URLから取得し、失敗時は[CISA公式GitHubミラー](https://github.com/cisagov/kev-data)へフォールバック。認証情報・パッケージ名・ファイル位置はKEV宛てに送らない。リダイレクト禁止、各応答16 MiB以下、各接続のソケットタイムアウト5秒。カタログ件数・CVE ID・日付（0–7日）検証に失敗すれば未検証。OSV・KEVでの非一致は安全性を証明しない。
 - 一致がなければKEVへの問い合わせは不要。修正優先順位（暫定的な製品内ルール）: P1=KEV一致、P2=CVSS基本値7以上、P3=4以上、P4=4未満、REVIEW=数値未評価。優先順位の実際の決定には配備環境や攻撃可能性の追加確認が必要。詳細未取得、KEV未検証・未選択、スコア不足には暫定表示を付ける。
 - JSONに `risk_groups`（最大1000グループ）と `risk_summary` を追加。通常診断・ローカルKEV・CIゲートと元のOSV件数は変更しない。
-- ローカル新規8テスト中7成功、既存52件成功（CVSSライブラリ未導入のため1件skip）。GitHub ActionsではPython 3.11/3.12ともにcvss 3.6を導入して各92テスト成功（1警告）、Security auditも成功。診断履歴/PDF/SASTは未実装。
+- ローカル新規8テスト中7成功、既存52件成功（CVSSライブラリ未導入のため1件skip）。GitHub ActionsではPython 3.11/3.12ともにcvss 3.6を導入して各92テスト成功（1警告）、Security auditも成功。診断履歴/PDFはv0.5.0を参照。SASTは未実装。
 
 ### 実機検証 / Risk triage validation (2026-12-30)
 
