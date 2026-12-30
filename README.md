@@ -130,11 +130,28 @@ jun-audit scan --scope scope.local.json my-app --json
 - 詳細はユニークなOSV ID最大20件、各応答512 KiB、各接続のソケットタイムアウト最大3秒、照会開始の時間予算15秒。超過・取得失敗・ID不一致・撤回済みの記録は詳細未確認として扱う。説明は有界のプレーンテキストとして描画する。
 - 詳細の取得失敗でも、既存の脆弱性一致判定・件数は変更しない。JSONに `advisory_details` と `advisory_detail_summary` を追加（詳細照会を選んだ場合のみ）。
 - 詳細データの出典はOSV。CVE/CWEがない場合は欠落として扱う。深刻度は提供元の宣言であり、CVSS数値計算や実際の悪用可能性の証明、CVE重複排除、オンラインKEV照合、AIによる原因推定、診断履歴、PDFは未実装。
-- 追加テスト7件（模擬応答・対象パッケージの修正範囲・認証と通信同意・異常応答・上限）を実施。実OSV詳細通信と新画面のmacOSブラウザ動作は未検証。
+- 追加テスト7件（模擬応答・対象パッケージの修正範囲・認証と通信同意・異常応答・上限）を実施。実OSV詳細通信と新画面のmacOSブラウザ動作は、以下の所有者による手動検証で確認。独立した再現試験・自動ブラウザE2Eは未検証。
 
 ```bash
 python -m unittest discover -s tests -p test_advisory.py -v
 ```
+
+### 実機検証 / Advisory enrichment validation (2026-12-30)
+
+所有者のmacOSのローカルダッシュボードで、診断専用の `requirements.txt` に過去のバージョン（`pip==23.2.1`、`setuptools==65.5.0`）を記述し、実OSV照会を実行した。脆弱なパッケージの導入・実行は行わない試験手順である。
+
+| 項目 | 実機画面で確認した結果 |
+|---|---:|
+| 一致したOSV ID | 23 |
+| 詳細取得 | 20 |
+| 詳細未確認 | 3（最大20件の取得上限に対応） |
+
+CVE/CWE、提供元の深刻度、CVSS 4.0ベクトル、説明、対象パッケージの修正記録が画面に表示されたことを確認。例として CVE-2025-8869 / CWE-59 / pip 25.3、CVE-2026-3219 / CWE-434 / pip 26.1 の修正記録が表示された。
+
+English: A metadata-only fixture was used on macOS to query OSV. Of 23 matched advisory IDs, 20 details were retrieved and 3 remained unverified under the 20-ID retrieval limit. CVE/CWE, vendor severity, CVSS vectors, descriptions and fix-event records were visible in the owner-provided dashboard capture. No vulnerable software was needed for this test.
+
+**限界:** 所有者提供の画面に基づく検証であり、生の応答・独立再現・全フィールドの網羅性は未確認。実行環境への脆弱性の適用可能性、重複のないCVE数、推奨更新先、CVSS数値や全体の安全性を確定するものではない。試験ファイル・個人情報を含むスクリーンショットは公開しない。
+
 
 ## ローカルWebダッシュボード
 
