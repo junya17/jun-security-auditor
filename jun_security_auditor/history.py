@@ -125,7 +125,7 @@ class HistoryStore:
             rows = db.execute("SELECT id,payload FROM scans WHERE scope=? ORDER BY id DESC LIMIT 30", (key,)).fetchall()
             earlier = {}
             if rows:
-                for mode in ("standard","dependency-online"):
+                for mode in ("standard","dependency-online","sast"):
                     prev = db.execute("SELECT payload FROM scans WHERE scope=? AND mode=? AND id<? ORDER BY id DESC LIMIT 1", (key,mode,rows[-1][0])).fetchone()
                     if prev:
                         earlier[mode] = json.loads(prev[0])

@@ -17,6 +17,10 @@ def main(argv=None):
     scan.add_argument("--scope",type=Path,required=True)
     scan.add_argument("target")
     scan.add_argument("--json",action="store_true")
+    sast=sub.add_parser("sast",help="Review authorized local source for selected security patterns (offline)")
+    sast.add_argument("--scope",type=Path,required=True)
+    sast.add_argument("target")
+    sast.add_argument("--json",action="store_true")
     dep=sub.add_parser("dependency-audit",help="Run pip-audit on current Python environment")
     dep.add_argument("--allow-network",action="store_true",required=True)
     dep.add_argument("--output",type=Path,required=True)
@@ -105,7 +109,11 @@ def main(argv=None):
                 json.dump(data,f,ensure_ascii=False,indent=2)
             print("SBOM written; partial inventory, review metadata limitations.",file=sys.stderr)
             return 0 if data["components"] else 2
-        result=audit(a.target,targets[a.target])
+        if a.command=="sast":
+            from .sast import scan_source
+            result=scan_source(a.target,targets[a.target].source)
+        else:
+            result=audit(a.target,targets[a.target])
         if a.json:
             print(json.dumps(result,ensure_ascii=False,indent=2))
         else:

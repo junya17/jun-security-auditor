@@ -66,3 +66,29 @@ jobs:
             ${{ runner.temp }}/jun-results/sbom.json
           if-no-files-found: warn
           retention-days: 7
+
+  sast:
+    name: SAST (static review)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Review authorized checkout (offline)
+        run: |
+          python -m scripts.ci_sast \
+            --source "$GITHUB_WORKSPACE" \
+            --output "$RUNNER_TEMP/jun-sast/sast.json" \
+            --summary "$GITHUB_STEP_SUMMARY"
+      - name: Upload SAST review report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: jun-security-sast
+          path: ${{ runner.temp }}/jun-sast/sast.json
+          if-no-files-found: warn
+          retention-days: 7

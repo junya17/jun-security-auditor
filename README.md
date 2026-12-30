@@ -1,4 +1,4 @@
-# jun-security-auditor v0.5.0
+# jun-security-auditor v0.6.0
 
 AIで開発したWebアプリを自分で診断するための、防御側の研究プロトタイプ。
 Python 3.11+ / FastAPI / pytest。攻撃・クローリング・認証情報の送信は行わない。
@@ -121,6 +121,40 @@ jun-audit scan --scope scope.local.json my-app --json
 3 = 実行/設定エラー。CLI引数不正はargparseの2。
 
 
+## v0.6.0: ソースコードの静的解析（SAST）
+
+対象アプリを実行せず、許可済みローカルソースからセキュリティ上の注意パターンを検出する。従来の通常診断・オンライン依存検査・SBOM・CVSS/KEV・定期監視は変更しない。SASTは独立したオフライン診断モードであり、ブラウザの「静的解析（SAST）」ボタンまたはCLIから明示的に実行する。
+
+```bash
+jun-audit dashboard --root ~/Desktop --history ~/.config/jun-security-auditor/history
+# または、許可済み対象を設定した上でCLIから実行
+jun-audit sast --scope ~/.config/jun-security-auditor/scope.json kenseki --json
+```
+
+検出の場所（相対ファイル名と1始まりの行番号）、ルールID、関連CWE、確認・修正方法を表示する。候補はすべてWARNING（脆弱性確定・悪用可能性・CVSSではない）。PASSは選択ルールの範囲内でのカバレッジ状態、未検証は読み込み・構文解析・対象形式・上限などの制約。JSON/PDF印刷対応。履歴を有効にした場合はSAST専用の集計履歴として前回と比較し、コード位置や内容は履歴に保存しない。個別のSAST候補の増減追跡は未実装。
+
+| ルール | CWE（関連分類） | 検出パターン |
+|---|---|---|
+| sql-dynamic | 89 | Python execute/executemany/executescript に渡す直接的な文字列構築、同じ字句スコープの単一先行代入 |
+| shell-command | 78 | Python os.system/os.popen、subprocessのshell=Trueまたは非定数のshell指定 |
+| dynamic-code | 95 | Python eval/exec、JS eval/Functionの呼び出し |
+| deserialization | 502 | Python pickle/dill/marshalの読込、明示SafeLoader以外のyaml.load系など |
+| tls-verification | 295 | requests/httpxのverify=False、未検証SSLコンテキスト |
+| archive-extraction | 22 | filter未指定のextractall呼び出し（ZIP等も候補になる） |
+| dom-html | 79 | JS innerHTML/outerHTMLへの動的代入、insertAdjacentHTML、document.write/writeln |
+| weak-hash | 328 | hashlibのMD5/SHA-1コンストラクタ（非セキュリティ用途も要確認） |
+
+対応: UTF-8 PythonのAST、JS/mjs/cjsの限定的字句解析、HTML内のインラインclassic/module script。Pythonの単純なimport別名と単一先行代入を参照するが、真の名前解決・データフロー・テイント解析・検証関数・分岐・実行時の攻撃可能性は解析しない。SQLの変数経由・複雑なORM、パラメータの出所、JSの正規表現/テンプレート/計算プロパティ/フレームワークなどは誤検出・見逃しがある。テンプレート内の式は解析しないため未検証を併記する。TypeScript/JSX/Vue/Svelte、外部script、HTMLイベント属性などは対象外。一般的な入力検証漏れを網羅的に証明するものではない。
+
+安全性: 外部ネットワーク通信・対象コードのimport/実行・インストール・自動修正なし。ダッシュボードAPIはBearer認証・Host/同一Origin・対象ID・許可パス・設定変更確認と既存の排他制御を維持する。読み取り専用APIモードでは無効。POSIX記述子相対のディレクトリ探索とO_NOFOLLOW/通常ファイル確認でシンボリックリンク・複数ハードリンクを拒否。上限は300ファイル/300ディレクトリ/10000項目/深さ24/ファイル256KiB/総読込8MiB/ファイル解析ノードまたは字句30000/候補200。node_modules・仮想環境・.git等を除外。信頼されたローカルファイルシステム前提で、同一ユーザーによる並行変更・全ハードニング・完全なメモリ/時間制限を保証しない。コード本文や文字列リテラル、認証情報を出力しない（相対ファイル名自体は機密になりうる）。CIではSASTを独立ジョブとして自動実行する。候補・未検証はREVIEWとして手動確認し、既存の通常診断のCIゲートは変更しない。
+
+### 試験用ソース
+
+`examples/sast-demo` を許可対象に登録し、「静的解析（SAST）」を実行する。意図的に危険な構文を含む**解析専用**のサンプルであり、関数を実行・import・配信したり本番アプリに流用したりしない。実際の攻撃や外部アクセスは不要。
+
+ローカル試験では2ファイルからWARNING 4候補（SQL構築・シェル呼び出し・動的評価・DOM HTML書込み）、カバレッジPASS 1を確認。パラメータ化SQLとtextContentの対照例はこのルールでは検出されない。追加unittest 12件成功、ローカルで実行可能なunittest 82件中81成功・CVSS依存なしで1skip。pytest依存の既存モジュールはローカル未実行。JS構文チェック・Pythonコンパイル成功。GitHub Actionsで全pytestを実行する。所有者のMac上のダッシュボードで実際のローカルアプリを検査し、2ファイル（Python 1 / HTML 1）・WARNING 7・未検証 1・PASS/DANGER 0と、CWE-79候補のファイル位置表示をスクリーンショットで確認した。ソース本文を独立に確認しておらず、脆弱性の有無、検出精度、Mac上のデモ再現、PDFレイアウトは未検証。
+
+
 ## v0.5.0: 診断履歴・差分・定期監視・PDF保存
 
 ### 履歴を有効にする（任意）
@@ -155,7 +189,7 @@ jun-audit monitor --root ~/Desktop --history ~/.config/jun-security-auditor/hist
 
 ### 検証状況
 
-履歴・差分・定期監視・認証・範囲変更/通信失敗時の扱いについて追加unittest 10件成功。ローカルで実行可能なunittestは70件中69成功・CVSS実ライブラリなしで1skip。pytest未導入によりpytest依存の既存モジュールはローカルで未実行。JS構文チェック・Pythonコンパイル成功。GitHub Actionsのpush/PRでTests・Security auditがすべて成功。PRのPython 3.11/3.12各102テスト成功（各1警告）。実機検証の範囲は以下を参照。履歴の暗号化、通知配信・常駐サービス、過去の完全レポート再構築、SASTは未実装。
+履歴・差分・定期監視・認証・範囲変更/通信失敗時の扱いについて追加unittest 10件成功。ローカルで実行可能なunittestは70件中69成功・CVSS実ライブラリなしで1skip。pytest未導入によりpytest依存の既存モジュールはローカルで未実行。JS構文チェック・Pythonコンパイル成功。GitHub Actionsのpush/PRでTests・Security auditがすべて成功。PRのPython 3.11/3.12各102テスト成功（各1警告）。実機検証の範囲は以下を参照。履歴の暗号化、通知配信・常駐サービス、過去の完全レポート再構築は未実装。SASTはv0.6.0を参照。
 
 ### 実機検証 / Owner-operated macOS validation (2026-12-30)
 
@@ -182,7 +216,7 @@ DANGERは所見件数であり、固有CVE数ではない。初回監視の `com
 - CISA KEV照合を明示的に有効にした場合だけ、公開JSONを固定のCISA公式HTTPS URLから取得し、失敗時は[CISA公式GitHubミラー](https://github.com/cisagov/kev-data)へフォールバック。認証情報・パッケージ名・ファイル位置はKEV宛てに送らない。リダイレクト禁止、各応答16 MiB以下、各接続のソケットタイムアウト5秒。カタログ件数・CVE ID・日付（0–7日）検証に失敗すれば未検証。OSV・KEVでの非一致は安全性を証明しない。
 - 一致がなければKEVへの問い合わせは不要。修正優先順位（暫定的な製品内ルール）: P1=KEV一致、P2=CVSS基本値7以上、P3=4以上、P4=4未満、REVIEW=数値未評価。優先順位の実際の決定には配備環境や攻撃可能性の追加確認が必要。詳細未取得、KEV未検証・未選択、スコア不足には暫定表示を付ける。
 - JSONに `risk_groups`（最大1000グループ）と `risk_summary` を追加。通常診断・ローカルKEV・CIゲートと元のOSV件数は変更しない。
-- ローカル新規8テスト中7成功、既存52件成功（CVSSライブラリ未導入のため1件skip）。GitHub ActionsではPython 3.11/3.12ともにcvss 3.6を導入して各92テスト成功（1警告）、Security auditも成功。診断履歴/PDFはv0.5.0を参照。SASTは未実装。
+- ローカル新規8テスト中7成功、既存52件成功（CVSSライブラリ未導入のため1件skip）。GitHub ActionsではPython 3.11/3.12ともにcvss 3.6を導入して各92テスト成功（1警告）、Security auditも成功。診断履歴/PDFはv0.5.0を参照。SASTはv0.6.0を参照。
 
 ### 実機検証 / Risk triage validation (2026-12-30)
 
@@ -449,6 +483,7 @@ GitHub Actionsでは既存テストと新規テストをPython 3.11/3.12で実�
   監査ツール自身の第三者依存も含むCI環境であり、チェックアウト本体は静的ソース検査対象（外部パッケージの照会対象外）。本番環境の完全な依存証拠ではない。すべてのインストール済み第三者分布を照会し、skipや脆弱性の除外は行わない。
 - CISAの公開KEV JSONをHTTPSで取得。公式URLが失敗した場合はCISA公式GitHubミラーを使用する。架空データへの切替は行わない。
 - チェックアウト済みソースのみを許可対象とし、Secret Scanner、Permission Scanner、依存関係とKEV照合を実行。
+- 独立した `SAST (static review)` ジョブで、同じ許可済みチェックアウトをPython標準ライブラリのみで静的解析する。依存インストール、対象コードの実行・外部脆弱性サービス照会は行わない（runner準備と成果物アップロードはネットワークを使用する）。テスト・意図的なデモも含む。Job summaryに判定件数とカバレッジ、Artifactsの `jun-security-sast` に `sast.json` を7日間保存する。ソース本文・リテラルは出力しないが相対ファイル名が含まれる。警告・未検証は REVIEW（ジョブ成功）、実行失敗またはDANGERはジョブ失敗。SAST候補を脆弱性確定とせず、通常診断のゲートは維持する。
 - ActionsのJob summaryに判定件数を表示。Artifactsの `jun-security-audit` に
   `audit.json` と `sbom.json` を7日間保存する。生のdependencyレポート、KEVカタログ、スコープ設定は公開しない。
   ファイル名や部品名自体が機密の場合もあるので、他リポジトリに転用する際は artifact のアクセス範囲を確認する。
@@ -477,6 +512,7 @@ CI失敗によってPRのマージを強制的に止めるには管理者が必�
 ```bash
 python -m unittest discover -s tests -p test_ci_audit.py -v
 python -m unittest discover -s tests -p test_ci_install_dependencies.py -v
+python -m unittest discover -s tests -p test_ci_sast.py -v
 ```
 
 ## 結果の読み方

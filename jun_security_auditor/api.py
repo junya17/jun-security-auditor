@@ -11,6 +11,7 @@ from .engine import audit
 from .registration import Registration, ScopeRegistry, RegistrationConflict
 from .supply_chain import sbom
 from .online import online_audit
+from .sast import scan_source
 from .history import HistoryStore, scope_key
 from .local import read_regular
 from .registration import MAX_SCOPE
@@ -31,7 +32,7 @@ def create_app(targets: dict[str, Target] | None=None, token: str | None=None,
     config=os.environ.get("JUN_AUDIT_SCOPE")
     targets=registry.targets if registry is not None else (targets if targets is not None else (load_scope(Path(config)) if config else {}))
     token=token if token is not None else os.environ.get("JUN_AUDIT_TOKEN","")
-    app=FastAPI(title="jun-security-auditor",version="0.5.0")
+    app=FastAPI(title="jun-security-auditor",version="0.6.0")
     app.add_middleware(TrustedHostMiddleware,allowed_hosts=["localhost","127.0.0.1","[::1]"])
     gate=threading.Lock()
 
@@ -191,6 +192,28 @@ def create_app(targets: dict[str, Target] | None=None, token: str | None=None,
                 raise HTTPException(403,"Configured path is unavailable or outside approved root")
             key = history_key(target_id) if history is not None else None
             return record_history(key, online_audit(target_id,target,include_details=data.include_details,include_kev=data.include_kev))
+        finally:
+            gate.release()
+
+    @app.post("/v1/dashboard/sast/{target_id}",dependencies=[Depends(auth)])
+    def source_review(target_id: str, request: Request):
+        same_origin(request,required=True)
+        if registry is None:
+            raise HTTPException(403,"Dashboard with approved root required")
+        if target_id not in targets:
+            raise HTTPException(404,"Target not authorized in local scope")
+        if not gate.acquire(blocking=False):
+            raise HTTPException(429,"Another operation is running")
+        try:
+            target=targets[target_id]
+            try:
+                if read_regular(registry.path, MAX_SCOPE) != registry.snapshot:
+                    raise ValueError("Scope changed")
+                registry.authorize_paths(target)
+            except (OSError, ValueError, RuntimeError):
+                raise HTTPException(403,"Scope changed or path unavailable")
+            key = history_key(target_id) if history is not None else None
+            return record_history(key, scan_source(target_id,target.source))
         finally:
             gate.release()
 
