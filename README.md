@@ -227,6 +227,46 @@ GitHub Actionsでは既存テストと新規テストをPython 3.11/3.12で実�
 実際のCISAデータ取得・外部脆弱性サービス接続・CycloneDX公式スキーマによる機械検証は未実施。
 新規テストのCVEは架空であり、実際の悪用や製品脆弱性の主張ではない。
 
+## GitHub Actionsで自動セキュリティ検査
+
+このリポジトリでは `push`（GitHubにコミットを送信）、`pull_request`、
+手動実行で `.github/workflows/security-audit.yml` が起動する。
+ローカルでコミットしただけでは起動しない。
+
+- GitHub-hosted runnerの隔離されたPython仮想環境に本アプリとpip-auditをインストール。
+- pip-auditには `--allow-network` を明示し、インストール済みPythonライブラリ名とバージョンを外部サービスに照会。
+  監査ツール自身の依存も含むCI環境であり、本番環境の完全な依存証拠ではない。
+- CISAの公開KEV JSONをHTTPSで取得。公式URLが失敗した場合はCISA公式GitHubミラーを使用する。架空データへの切替は行わない。
+- チェックアウト済みソースのみを許可対象とし、Secret Scanner、Permission Scanner、依存関係とKEV照合を実行。
+- ActionsのJob summaryに判定件数を表示。Artifactsの `jun-security-audit` に
+  `audit.json` と `sbom.json` を7日間保存する。生のdependencyレポート、KEVカタログ、スコープ設定は公開しない。
+  ファイル名や部品名自体が機密の場合もあるので、他リポジトリに転用する際は artifact のアクセス範囲を確認する。
+
+CIゲート（ジョブの成功・失敗を決める条件）:
+
+| 状態 | CI |
+|---|---|
+| danger（脆弱性、KEV一致など） | 失敗 |
+| 依存レポート/KEVが欠落、不正、鮮度基準外など未検証 | 失敗 |
+| 診断・SBOM実行エラー | 失敗 |
+| その他のwarning/unverified | レビューが必要と表示、ジョブは成功 |
+| 設定済み項目すべてpass | 成功 |
+
+URLを登録していないためHTTP/TLSなどは今回の自動検査では意図的に未検証となる。
+秘密候補・過剰権限は誤検出があり、警告として手動確認する。CIの成功は安全性保証ではない。
+PRコードをCIで実行するため、信頼済みコードによる独立した証明ではない。
+書き込みトークン、保存済み認証情報、リポジトリシークレット、pull_request_targetは利用しない。
+新規workflowは参照時点のActions commit SHAに固定する。今後は更新時に検証する。
+
+自動診断はこのリポジトリのみ設定済み。他リポジトリへの展開や必須チェック設定（ブランチ保護/ルールセット）は未実施。
+CI失敗によってPRのマージを強制的に止めるには管理者が必須ステータスチェックとして設定する。
+
+ローカルの追加テスト（外部サービス不要）:
+
+```bash
+python -m unittest discover -s tests -p test_ci_audit.py -v
+```
+
 ## 結果の読み方
 
 - pass: 対象となる基本的なチェック条件を満たした。
