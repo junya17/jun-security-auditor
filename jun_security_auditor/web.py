@@ -12,7 +12,8 @@ def headers_check(headers: list[tuple[str,str]], https: bool) -> list[F]:
     for k, v in headers:
         h[k.lower()].append(v.strip())
     out = []
-    def add(k,s,e,r): out.append(F(k,s,e,r))
+    def add(k,s,e,r):
+        out.append(F(k,s,e,r))
     csp = h["content-security-policy"]
     if not csp:
         add("csp","warning","No enforcing CSP header (report-only is not enforcement).","Configure an enforcing CSP appropriate to the app.")
@@ -23,7 +24,8 @@ def headers_check(headers: list[tuple[str,str]], https: bool) -> list[F]:
             directives = {}
             for d in p.lower().split(";"):
                 parts = d.split()
-                if parts: directives.setdefault(parts[0], parts[1:])
+                if parts:
+                    directives.setdefault(parts[0], parts[1:])
             scripts = directives.get("script-src", directives.get("default-src", []))
             effective = directives.get("script-src-elem", scripts)
             attrs = directives.get("script-src-attr", scripts)
@@ -60,7 +62,8 @@ def headers_check(headers: list[tuple[str,str]], https: bool) -> list[F]:
         add("cookie."+str(i),status,
             "Cookie flags only; missing: "+(", ".join(missing) or "none")+("; SameSite missing/invalid." if invalid else "")+("; HTTP response." if not https else ""),
             "Review Secure, HttpOnly and SameSite for each cookie purpose. Values are never reported.")
-    origins=h["access-control-allow-origin"]; cred=h["access-control-allow-credentials"]
+    origins=h["access-control-allow-origin"]
+    cred=h["access-control-allow-credentials"]
     if "*" in origins:
         add("cors","warning","Wildcard Access-Control-Allow-Origin observed"+(" with credentials header (browsers reject wildcard credentialed access)." if "true" in cred else "."),"Review whether this resource should be public; use explicit origins where needed.")
     elif origins:
@@ -114,6 +117,8 @@ def audit_web(target: Target) -> list[F]:
         out.append(F("http-response","unverified","Request could not be completed.","Check authorized scope/connectivity."))
         out.extend(F(k,"unverified","No representative HTTP response.","Check the authorized endpoint.") for k in ("csp","cookies","http-headers","cors"))
     finally:
-        if conn is not None: conn.close()
-        if sock is not None: sock.close()
+        if conn is not None:
+            conn.close()
+        if sock is not None:
+            sock.close()
     return out

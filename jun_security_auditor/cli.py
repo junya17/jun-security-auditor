@@ -95,15 +95,18 @@ def main(argv=None):
                 raise ValueError("Output already exists")
             # No target-supplied arguments, requirements resolution, install or shell.
             run=subprocess.run([sys.executable,"-m","pip_audit","--local","--format","json","--aliases","on","--progress-spinner","off","--timeout","10"],capture_output=True,timeout=180,check=False)
-            if run.returncode not in (0,1): raise ValueError("pip-audit failed")
+            if run.returncode not in (0,1):
+                raise ValueError("pip-audit failed")
             parsed=json.loads(run.stdout)
             findings=parse_dependency_report(parsed)
             # Exclusive create prevents replacing unrelated files.
-            with a.output.open("x",encoding="utf-8") as f: json.dump(parsed,f,indent=2)
+            with a.output.open("x",encoding="utf-8") as f:
+                json.dump(parsed,f,indent=2)
             print("Dependency evidence written. Review scope and findings.",file=sys.stderr)
             return 1 if any(f.status=="danger" for f in findings) else (2 if any(f.status=="unverified" for f in findings) else 0)
         targets=load_scope(a.scope)
-        if a.target not in targets: raise ValueError("Target not authorized")
+        if a.target not in targets:
+            raise ValueError("Target not authorized")
         if a.command=="sbom":
             target=targets[a.target]
             data=sbom(target.source,target.dependency_report)

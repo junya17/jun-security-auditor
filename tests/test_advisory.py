@@ -104,10 +104,13 @@ class AdvisoryTests(unittest.TestCase):
     @patch("jun_security_auditor.online.query_osv")
     def test_api_consent_and_detail_json(self, batch, get):
         with tempfile.TemporaryDirectory() as path:
-            root = Path(path)/"projects"; root.mkdir()
-            project = root/"demo"; project.mkdir()
+            root = Path(path)/"projects"
+            root.mkdir()
+            project = root/"demo"
+            project.mkdir()
             (project/"requirements.txt").write_text("demo-pkg==1.0\n")
-            scope = Path(path)/"scope.json"; initialize_scope(scope)
+            scope = Path(path)/"scope.json"
+            initialize_scope(scope)
             token = "x"*40
             client = TestClient(create_app(token=token, registry=ScopeRegistry(scope, root)), base_url="http://localhost")
             headers = {"Authorization":"Bearer "+token,"Origin":"http://localhost"}

@@ -2,7 +2,6 @@
 import contextlib
 import io
 import json
-import os
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -93,10 +92,15 @@ class SupplyChainTests(unittest.TestCase):
         self.assertNotIn(value,repr(findings))
 
     def test_permissions(self):
-        p=self.root/".env";p.write_text("demo");p.chmod(0o644)
-        q=self.root/"public.txt";q.write_text("demo");q.chmod(0o666)
+        p=self.root/".env"
+        p.write_text("demo")
+        p.chmod(0o644)
+        q=self.root/"public.txt"
+        q.write_text("demo")
+        q.chmod(0o666)
         (self.root/"Dockerfile").write_text("FROM alpine\nUSER 1000\nFROM alpine\nUSER root\n")
-        w=self.root/".github/workflows/test.yml";w.parent.mkdir(parents=True)
+        w=self.root/".github/workflows/test.yml"
+        w.parent.mkdir(parents=True)
         w.write_text("permissions: read-all\njobs:\n  test:\n    permissions: write-all\n")
         findings=statuses(scan_permissions(self.root))
         for check in ("sensitive-mode","world-writable","docker-user","workflow-write-all"):

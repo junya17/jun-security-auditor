@@ -90,7 +90,7 @@ class VenvInventoryTests(unittest.TestCase):
 
     def test_invalid_direct_url_and_global(self):
         site = self.environment(global_packages=True)
-        good = self.distribution(site, "Good")
+        self.distribution(site, "Good")
         direct = self.distribution(site, "Private")
         (direct/"direct_url.json").write_text('{"url":"https://example.invalid/private"}')
         broken = self.distribution(site, "Bad")

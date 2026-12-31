@@ -1,5 +1,3 @@
-import json
-import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,7 +5,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 from jun_security_auditor.api import create_app
 from jun_security_auditor.registration import ScopeRegistry, initialize_scope
-from jun_security_auditor.scope import Target, load_scope
+from jun_security_auditor.scope import load_scope
 from jun_security_auditor.cli import main
 
 TOKEN = "local-admin-"+"x"*40
@@ -86,7 +84,8 @@ class DashboardTests(unittest.TestCase):
 
     def test_path_rechecked_before_audit(self):
         self.assertEqual(self.register().status_code,201)
-        outside=self.root.parent/"outside";outside.mkdir()
+        outside=self.root.parent/"outside"
+        outside.mkdir()
         self.project.rename(self.root/"old")
         self.project.symlink_to(outside,target_is_directory=True)
         self.assertEqual(self.client.post("/v1/audit/demo",headers=HEADERS).status_code,403)

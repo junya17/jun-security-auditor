@@ -93,10 +93,10 @@ def parse_detail(advisory_id, data, identities):
                 package_name = python_name(package_name)
             if name != package_name:
                 continue
-            v, l = severity_fields(entry)
+            v, severity_labels = severity_fields(entry)
             vectors.update(v)
             package_vectors.update(v)
-            labels.update(l)
+            labels.update(severity_labels)
             cwes.update(valid_list(specific_fields(entry).get("cwe_ids"), CWE))
             ranges = entry.get("ranges")
             if not isinstance(ranges, list):

@@ -2,7 +2,7 @@
 import json
 import re
 import uuid
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 from .local import read_regular, parse_dependency_report

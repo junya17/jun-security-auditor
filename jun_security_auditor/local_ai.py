@@ -82,7 +82,7 @@ def explain(model: str, check: str) -> dict:
         return {"model": model, "check": check, "explanation": answer, "reference_ja": TOPICS[check],
                 "truncated": data.get("done_reason") == "length",
                 "kind": "generic-ai-guidance"}
-    except (OSError, http.client.HTTPException, ValueError, RecursionError) as exc:
+    except (OSError, http.client.HTTPException, ValueError, RecursionError):
         raise LocalAIError("Local AI unavailable or invalid response") from None
     finally:
         conn.close()

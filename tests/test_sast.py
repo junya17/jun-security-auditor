@@ -43,6 +43,18 @@ class SastTests(unittest.TestCase):
     def warnings(self):
         return [f for f in self.scan()["findings"] if f["status"] == "warning"]
 
+    def test_repository_demo_remains_visible_to_sast(self):
+        # Statically inspect the repository fixture, never import or execute it.
+        source = Path(__file__).resolve().parents[1] / "examples" / "sast-demo"
+        report = scan_source("fixture", source)
+        checks = [f["check"] for f in report["findings"] if f["status"] == "warning"]
+        self.assertCountEqual(checks, [
+            "sast.sql-dynamic", "sast.shell-command",
+            "sast.dynamic-code", "sast.dom-html",
+        ])
+        self.assertFalse(report["sast_summary"]["partial"])
+        self.assertEqual(report["summary"]["danger"], 0)
+
     def test_python_sql_direct_and_simple_assignment(self):
         self.file("app.py", 'def run(cursor, value):\n    cursor.execute(f"SELECT {value}")\n    query = "SELECT " + value\n    cursor.execute(query)\n    cursor.execute("SELECT ?", (value,))\n')
         rows = self.warnings()
