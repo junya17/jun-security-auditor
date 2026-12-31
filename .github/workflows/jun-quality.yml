@@ -1,0 +1,13 @@
+# Pilot: pin the verified standard revision; existing security audit and tests remain unchanged.
+name: JUN engineering checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  quality:
+    uses: junya17/jun-engineering-standard/.github/workflows/python.yml@193236b060326f709dc5b0288ef86c3800511125
+    with:
+      python-version: '3.12'
+      install-mode: package-dev
+  secrets:
+    uses: junya17/jun-engineering-standard/.github/workflows/secrets.yml@193236b060326f709dc5b0288ef86c3800511125
