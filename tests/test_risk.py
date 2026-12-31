@@ -6,7 +6,7 @@ from unittest.mock import patch
 from jun_security_auditor.risk import base_score, parse_catalog, fetch_catalog, risk_analysis
 from jun_security_auditor.advisory import parse_detail
 
-I = ("pypi","example","1.0")
+PYPI_IDENTITY = ("pypi","example","1.0")
 J = ("npm","example","1.0")
 CVE = "CVE-2099-12345"
 GHSA = "GHSA-example"
@@ -34,8 +34,8 @@ class RiskTests(unittest.TestCase):
     @patch("jun_security_auditor.risk.fetch_catalog")
     def test_alias_group_and_kev_priority(self, catalog, score):
         catalog.return_value=({CVE},{"status":"retrieved","date":"2099-01-01"})
-        detail=parse_detail(GHSA,{"id":GHSA,"aliases":[CVE],"severity":[{"type":"CVSS_V3","score":V3}]},{I,J})
-        groups, info=risk_analysis({GHSA:{I,J},CVE:{I}},[detail],True)
+        detail=parse_detail(GHSA,{"id":GHSA,"aliases":[CVE],"severity":[{"type":"CVSS_V3","score":V3}]},{PYPI_IDENTITY,J})
+        groups, info=risk_analysis({GHSA:{PYPI_IDENTITY,J},CVE:{PYPI_IDENTITY}},[detail],True)
         self.assertEqual(info["matched_package_advisory_pairs"],3)
         self.assertEqual(info["total_groups"],2)
         self.assertTrue(all(g["priority"]=="P1" for g in groups))
@@ -43,8 +43,8 @@ class RiskTests(unittest.TestCase):
 
     @patch("jun_security_auditor.risk.base_score",return_value=None)
     def test_unknown_score_and_no_unsafe_dedup(self, score):
-        detail=parse_detail(GHSA,{"id":GHSA,"related":[CVE]},{I})
-        groups,info=risk_analysis({GHSA:{I},CVE:{I}},[detail])
+        detail=parse_detail(GHSA,{"id":GHSA,"related":[CVE]},{PYPI_IDENTITY})
+        groups,info=risk_analysis({GHSA:{PYPI_IDENTITY},CVE:{PYPI_IDENTITY}},[detail])
         self.assertEqual(info["total_groups"],2)
         self.assertTrue(all(g["priority"]=="REVIEW" and g["provisional"] for g in groups))
 
@@ -52,8 +52,8 @@ class RiskTests(unittest.TestCase):
     def test_package_specific_severity_not_borrowed(self, score):
         d=parse_detail(GHSA,{"id":GHSA,"affected":[
             {"package":{"ecosystem":"PyPI","name":"example"},"severity":[{"type":"CVSS_V3","score":V3}]}
-        ]},{I,J})
-        groups,_=risk_analysis({GHSA:{I,J}},[d])
+        ]},{PYPI_IDENTITY,J})
+        groups,_=risk_analysis({GHSA:{PYPI_IDENTITY,J}},[d])
         self.assertEqual(next(g for g in groups if g["ecosystem"]=="pypi")["priority"],"P2")
         self.assertEqual(next(g for g in groups if g["ecosystem"]=="npm")["priority"],"REVIEW")
 
@@ -61,16 +61,18 @@ class RiskTests(unittest.TestCase):
         now=datetime.now(timezone.utc)
         data={"dateReleased":now.isoformat(),"count":1,"vulnerabilities":[{"cveID":CVE}]}
         self.assertEqual(parse_catalog(data,now)[0],{CVE})
-        with self.assertRaises(ValueError):parse_catalog({**data,"dateReleased":(now-timedelta(days=8)).isoformat()},now)
-        with self.assertRaises(ValueError):parse_catalog({**data,"count":2,"vulnerabilities":data["vulnerabilities"]*2},now)
+        with self.assertRaises(ValueError):
+            parse_catalog({**data,"dateReleased":(now-timedelta(days=8)).isoformat()},now)
+        with self.assertRaises(ValueError):
+            parse_catalog({**data,"count":2,"vulnerabilities":data["vulnerabilities"]*2},now)
 
     @patch("jun_security_auditor.risk.fetch_catalog")
     def test_catalog_only_with_consent_and_match(self,catalog):
-        risk_analysis({GHSA:{I}},[],False)
+        risk_analysis({GHSA:{PYPI_IDENTITY}},[],False)
         risk_analysis({},[],True)
         catalog.assert_not_called()
         catalog.return_value=(set(),{"status":"unverified"})
-        rows, summary=risk_analysis({GHSA:{I}},[],True)
+        rows, summary=risk_analysis({GHSA:{PYPI_IDENTITY}},[],True)
         self.assertEqual(rows[0]["kev_status"],"unverified")
         self.assertEqual(summary["kev"]["status"],"unverified")
 

@@ -5,7 +5,6 @@ import subprocess
 import threading
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from jun_security_auditor.api import create_app
@@ -19,23 +18,28 @@ def statuses(findings):
 
 @pytest.mark.parametrize("url",["file:///etc/passwd","ftp://example.com","http://user:pass@example.com","http://example.com/#x","http://example.com/?x=secret","http://example.com:0","http://example.com:70000","http://example.com/\n","http://evil\\example.com","http://[fe80::1%25eth0]/"])
 def test_invalid_url(url):
-    with pytest.raises(ValueError): parse_url(url)
+    with pytest.raises(ValueError):
+        parse_url(url)
 
-@pytest.mark.parametrize("ip",["127.0.0.1","10.0.0.1","169.254.169.254","192.168.1.2","100.64.0.1","224.0.0.1","0.0.0.0"])
+# Static test inputs: resolver must reject non-public addresses; no bind occurs.
+@pytest.mark.parametrize("ip",["127.0.0.1","10.0.0.1","169.254.169.254","192.168.1.2","100.64.0.1","224.0.0.1","0.0.0.0"])  # nosec B104
 def test_deny_private(monkeypatch,ip):
     monkeypatch.setattr(socket,"getaddrinfo",lambda *a,**kw:[(socket.AF_INET,socket.SOCK_STREAM,6,"",(ip,80))])
-    with pytest.raises(ValueError): resolve("example.invalid",80)
+    with pytest.raises(ValueError):
+        resolve("example.invalid",80)
 
 def test_mixed_dns_denied(monkeypatch):
     monkeypatch.setattr(socket,"getaddrinfo",lambda *a,**kw:[(socket.AF_INET,socket.SOCK_STREAM,6,"",(ip,80)) for ip in ["8.8.8.8","127.0.0.1"]])
-    with pytest.raises(ValueError): resolve("example.invalid",80)
+    with pytest.raises(ValueError):
+        resolve("example.invalid",80)
 
 def test_scope(tmp_path):
     p=tmp_path/"scope.json"
     p.write_text(json.dumps({"targets":{"local":{"authorized":True,"source":"src"}}}))
     assert load_scope(p)["local"].source==tmp_path/"src"
     p.write_text(json.dumps({"targets":{"local":{"authorized":False,"url":"http://localhost/"}}}))
-    with pytest.raises(ValueError): load_scope(p)
+    with pytest.raises(ValueError):
+        load_scope(p)
 
 def test_headers_good():
     h=[("Content-Security-Policy","default-src 'none'; script-src 'self'; frame-ancestors 'none'"),
@@ -71,8 +75,10 @@ def test_source_redaction(tmp_path):
     assert "app.py:1" in repr(f)
 
 def test_source_symlink(tmp_path):
-    folder=tmp_path/"project"; folder.mkdir()
-    outside=tmp_path/"outside.py"; outside.write_text('api_key = "'+"X"*24+'"')
+    folder=tmp_path/"project"
+    folder.mkdir()
+    outside=tmp_path/"outside.py"
+    outside.write_text('api_key = "'+"X"*24+'"')
     (folder/"outside.py").symlink_to(outside)
     f=scan_secrets(folder)
     assert statuses(f)["secrets"]=="unverified"
@@ -102,12 +108,19 @@ def server(tls=None):
             self.send_header("Location","http://127.0.0.1:1/never")
             self.send_header("X-Content-Type-Options","nosniff")
             self.end_headers()
-        def log_message(self,*a): pass
+        def log_message(self,*a):
+            pass
     s=HTTPServer(("127.0.0.1",0),Handler)
-    if tls: s.socket=tls.wrap_socket(s.socket,server_side=True)
-    thread=threading.Thread(target=s.serve_forever,daemon=True);thread.start()
-    try: yield s.server_port,calls
-    finally: s.shutdown();s.server_close();thread.join()
+    if tls:
+        s.socket=tls.wrap_socket(s.socket,server_side=True)
+    thread=threading.Thread(target=s.serve_forever,daemon=True)
+    thread.start()
+    try:
+        yield s.server_port,calls
+    finally:
+        s.shutdown()
+        s.server_close()
+        thread.join()
 
 def test_live_http_and_no_redirect():
     with server() as (port,calls):
@@ -123,9 +136,11 @@ def test_live_http_and_no_redirect():
         assert len(calls)==2
 
 def test_live_tls(tmp_path,monkeypatch):
-    cert=tmp_path/"cert.pem"; key=tmp_path/"key.pem"
+    cert=tmp_path/"cert.pem"
+    key=tmp_path/"key.pem"
     subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-keyout",str(key),"-out",str(cert),"-days","60","-subj","/CN=localhost","-addext","subjectAltName=IP:127.0.0.1"],check=True,capture_output=True)
-    ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);ctx.load_cert_chain(cert,key)
+    ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(cert,key)
     with server(ctx) as (port,calls):
         target=Target(url=f"https://127.0.0.1:{port}/",loopback=True)
         monkeypatch.setenv("SSL_CERT_FILE",str(cert))

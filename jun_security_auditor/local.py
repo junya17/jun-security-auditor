@@ -28,7 +28,8 @@ def read_regular(path: Path, max_size: int) -> bytes:
         if not stat.S_ISREG(st.st_mode) or st.st_size>max_size:
             raise ValueError("Not a bounded regular file")
         data=f.read(max_size+1)
-        if len(data)>max_size: raise ValueError("File too large")
+        if len(data)>max_size:
+            raise ValueError("File too large")
         return data
 
 def scan_secrets(root: Path | None) -> list[F]:
@@ -36,18 +37,23 @@ def scan_secrets(root: Path | None) -> list[F]:
         return [F("secrets","unverified","No readable source directory configured.","Configure an authorized source directory.")]
     findings=[]
     scanned=skipped=visited=0
-    def onerror(_): nonlocal_skip[0]+=1
+    def onerror(_):
+        nonlocal_skip[0]+=1
     nonlocal_skip=[0]
     for base,dirs,files in os.walk(root,followlinks=False,onerror=onerror):
         dirs[:]=sorted(d for d in dirs if d not in SKIP and not (Path(base)/d).is_symlink())
         visited+=1
-        if visited>LIMIT or scanned+skipped>=LIMIT: break
+        if visited>LIMIT or scanned+skipped>=LIMIT:
+            break
         for name in sorted(files):
-            if scanned+skipped>=LIMIT: break
+            if scanned+skipped>=LIMIT:
+                break
             p=Path(base)/name
-            if p.suffix.lower() not in EXT and not name.startswith(".env") and name not in {"Dockerfile", ".npmrc", ".pypirc", ".netrc"}: continue
+            if p.suffix.lower() not in EXT and not name.startswith(".env") and name not in {"Dockerfile", ".npmrc", ".pypirc", ".netrc"}:
+                continue
             try:
-                if p.is_symlink(): raise ValueError("Symlink")
+                if p.is_symlink():
+                    raise ValueError("Symlink")
                 data=read_regular(p,SIZE).decode("utf-8")
             except (OSError,ValueError,UnicodeError):
                 skipped+=1
@@ -75,9 +81,11 @@ def parse_dependency_report(data: dict) -> list[F]:
     out=[]
     checked=skipped=vulnerable=0
     for item in data["dependencies"]:
-        if not isinstance(item,dict) or not isinstance(item.get("name"),str): raise ValueError("Malformed dependency")
+        if not isinstance(item,dict) or not isinstance(item.get("name"),str):
+            raise ValueError("Malformed dependency")
         name=item["name"]
-        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,150}",name): raise ValueError("Malformed package name")
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,150}",name):
+            raise ValueError("Malformed package name")
         if "skip_reason" in item:
             skipped+=1
             continue
@@ -95,7 +103,8 @@ def parse_dependency_report(data: dict) -> list[F]:
             cves=sorted({a for a in [v["id"], *aliases] if re.fullmatch(r"CVE-\d{4}-\d{4,}",a)})
             vulnerable+=1
             fixes=v.get("fix_versions",[])
-            if not isinstance(fixes,list) or any(not isinstance(x,str) or not re.fullmatch(r"[A-Za-z0-9_.+!\-]{1,150}",x) for x in fixes): raise ValueError("Malformed fix versions")
+            if not isinstance(fixes,list) or any(not isinstance(x,str) or not re.fullmatch(r"[A-Za-z0-9_.+!\-]{1,150}",x) for x in fixes):
+                raise ValueError("Malformed fix versions")
             if len(out)<1000:
                 out.append(F("dependency.vulnerability","danger",f"{name} {ver}: {v['id']}" + (" ("+", ".join(cves)+")" if cves else ""),"Review advisory; fixed versions: "+(", ".join(fixes) if fixes else "not supplied")+". Test upgrades."))
     out.append(F("dependencies","danger" if vulnerable else ("unverified" if skipped or not checked else "pass"),
