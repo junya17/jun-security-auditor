@@ -1,0 +1,406 @@
+{
+  "version": "sast-v1",
+  "description": "Curated synthetic pattern-review corpus. Source is inert, never executed. Labels describe review candidates, not confirmed vulnerabilities.",
+  "cases": [
+    {
+      "id": "sql-fstring",
+      "language": "python",
+      "source": "cursor.execute(f\"SELECT {value}\")\n",
+      "expected": [
+        {
+          "rule": "sql-dynamic",
+          "line": 1
+        }
+      ],
+      "rationale": "Direct dynamic query construction."
+    },
+    {
+      "id": "sql-assignment",
+      "language": "python",
+      "source": "query = \"SELECT \" + value\ncursor.execute(query)\n",
+      "expected": [
+        {
+          "rule": "sql-dynamic",
+          "line": 2
+        }
+      ],
+      "rationale": "One preceding dynamic assignment."
+    },
+    {
+      "id": "sql-parameterized",
+      "language": "python",
+      "source": "cursor.execute(\"SELECT ?\", (value,))\n",
+      "expected": [],
+      "rationale": "Bound parameter, no dynamic query construction."
+    },
+    {
+      "id": "sql-static",
+      "language": "python",
+      "source": "cursor.execute(\"SELECT 1\")\n",
+      "expected": [],
+      "rationale": "Fixed query."
+    },
+    {
+      "id": "sql-two-hop",
+      "language": "python",
+      "source": "query = \"SELECT \" + value\nother = query\ncursor.execute(other)\n",
+      "expected": [
+        {
+          "rule": "sql-dynamic",
+          "line": 3
+        }
+      ],
+      "rationale": "Known coverage challenge: two-step alias flow."
+    },
+    {
+      "id": "shell-os",
+      "language": "python",
+      "source": "from os import system as launch\nlaunch(command)\n",
+      "expected": [
+        {
+          "rule": "shell-command",
+          "line": 2
+        }
+      ],
+      "rationale": "Shell API imported under an alias."
+    },
+    {
+      "id": "shell-option",
+      "language": "python",
+      "source": "import subprocess\nsubprocess.run(command, shell=True)\n",
+      "expected": [
+        {
+          "rule": "shell-command",
+          "line": 2
+        }
+      ],
+      "rationale": "Explicit shell interpretation."
+    },
+    {
+      "id": "shell-unknown-option",
+      "language": "python",
+      "source": "import subprocess\nsubprocess.run(command, shell=option)\n",
+      "expected": [
+        {
+          "rule": "shell-command",
+          "line": 2
+        }
+      ],
+      "rationale": "Unknown shell option requires review."
+    },
+    {
+      "id": "shell-list",
+      "language": "python",
+      "source": "import subprocess\nsubprocess.run([\"echo\", value], shell=False)\n",
+      "expected": [],
+      "rationale": "No shell interpretation; not a general safety guarantee."
+    },
+    {
+      "id": "shell-default",
+      "language": "python",
+      "source": "import subprocess\nsubprocess.run([\"echo\", value])\n",
+      "expected": [],
+      "rationale": "Default shell option is false."
+    },
+    {
+      "id": "dynamic-eval",
+      "language": "python",
+      "source": "eval(value)\n",
+      "expected": [
+        {
+          "rule": "dynamic-code",
+          "line": 1
+        }
+      ],
+      "rationale": "Built-in dynamic evaluation."
+    },
+    {
+      "id": "dynamic-function",
+      "language": "javascript",
+      "source": "new Function(value);\n",
+      "expected": [
+        {
+          "rule": "dynamic-code",
+          "line": 1
+        }
+      ],
+      "rationale": "Dynamic JavaScript function construction."
+    },
+    {
+      "id": "dynamic-literal-eval",
+      "language": "python",
+      "source": "import ast\nast.literal_eval(value)\n",
+      "expected": [],
+      "rationale": "Not dynamic execution by this rule."
+    },
+    {
+      "id": "dynamic-json",
+      "language": "javascript",
+      "source": "JSON.parse(value);\n",
+      "expected": [],
+      "rationale": "JSON parsing, not eval."
+    },
+    {
+      "id": "dynamic-shadow",
+      "language": "python",
+      "source": "def eval(value):\n    return value\neval(value)\n",
+      "expected": [],
+      "rationale": "Known precision challenge: local function shadows built-in eval."
+    },
+    {
+      "id": "deserialize-pickle",
+      "language": "python",
+      "source": "import pickle\npickle.loads(data)\n",
+      "expected": [
+        {
+          "rule": "deserialization",
+          "line": 2
+        }
+      ],
+      "rationale": "Potentially unsafe object deserialization."
+    },
+    {
+      "id": "deserialize-yaml",
+      "language": "python",
+      "source": "import yaml\nyaml.unsafe_load(data)\n",
+      "expected": [
+        {
+          "rule": "deserialization",
+          "line": 2
+        }
+      ],
+      "rationale": "Explicit unsafe YAML loader."
+    },
+    {
+      "id": "deserialize-ambiguous",
+      "language": "python",
+      "source": "import yaml\nyaml.load(data, Loader=loader)\n",
+      "expected": [
+        {
+          "rule": "deserialization",
+          "line": 2
+        }
+      ],
+      "rationale": "Unknown loader requires review."
+    },
+    {
+      "id": "deserialize-yaml-safe",
+      "language": "python",
+      "source": "import yaml\nyaml.load(data, Loader=yaml.SafeLoader)\n",
+      "expected": [],
+      "rationale": "Explicit SafeLoader recognized."
+    },
+    {
+      "id": "deserialize-json",
+      "language": "python",
+      "source": "import json\njson.loads(data)\n",
+      "expected": [],
+      "rationale": "JSON parsing is outside this rule."
+    },
+    {
+      "id": "tls-requests",
+      "language": "python",
+      "source": "import requests\nrequests.get(url, verify=False)\n",
+      "expected": [
+        {
+          "rule": "tls-verification",
+          "line": 2
+        }
+      ],
+      "rationale": "Certificate validation explicitly disabled."
+    },
+    {
+      "id": "tls-ssl",
+      "language": "python",
+      "source": "import ssl\nssl._create_unverified_context()\n",
+      "expected": [
+        {
+          "rule": "tls-verification",
+          "line": 2
+        }
+      ],
+      "rationale": "Unverified TLS context."
+    },
+    {
+      "id": "tls-httpx",
+      "language": "python",
+      "source": "import httpx\nhttpx.Client(verify=False)\n",
+      "expected": [
+        {
+          "rule": "tls-verification",
+          "line": 2
+        }
+      ],
+      "rationale": "Certificate validation explicitly disabled."
+    },
+    {
+      "id": "tls-default",
+      "language": "python",
+      "source": "import requests\nrequests.get(url)\n",
+      "expected": [],
+      "rationale": "No explicit disabling."
+    },
+    {
+      "id": "tls-explicit-true",
+      "language": "python",
+      "source": "import requests\nrequests.get(url, verify=True)\n",
+      "expected": [],
+      "rationale": "Explicit verification enabled."
+    },
+    {
+      "id": "archive-omitted",
+      "language": "python",
+      "source": "archive.extractall(path)\n",
+      "expected": [
+        {
+          "rule": "archive-extraction",
+          "line": 1
+        }
+      ],
+      "rationale": "No explicit data filter; behavior is version-dependent."
+    },
+    {
+      "id": "archive-trusted",
+      "language": "python",
+      "source": "archive.extractall(path, filter=\"fully_trusted\")\n",
+      "expected": [
+        {
+          "rule": "archive-extraction",
+          "line": 1
+        }
+      ],
+      "rationale": "Filter option is not data filtering."
+    },
+    {
+      "id": "archive-none",
+      "language": "python",
+      "source": "archive.extractall(path, filter=None)\n",
+      "expected": [
+        {
+          "rule": "archive-extraction",
+          "line": 1
+        }
+      ],
+      "rationale": "None is not explicit data filtering; version-dependent."
+    },
+    {
+      "id": "archive-data",
+      "language": "python",
+      "source": "archive.extractall(path, filter=\"data\")\n",
+      "expected": [],
+      "rationale": "Explicit data filter; not proof of safe extraction."
+    },
+    {
+      "id": "archive-custom",
+      "language": "python",
+      "source": "archive.extractall(path, filter=custom_filter)\n",
+      "expected": [
+        {
+          "rule": "archive-extraction",
+          "line": 1
+        }
+      ],
+      "rationale": "Custom filter cannot be established as data filtering by this heuristic."
+    },
+    {
+      "id": "dom-dynamic",
+      "language": "javascript",
+      "source": "view.innerHTML = value;\n",
+      "expected": [
+        {
+          "rule": "dom-html",
+          "line": 1
+        }
+      ],
+      "rationale": "Dynamic HTML sink."
+    },
+    {
+      "id": "dom-continuation",
+      "language": "javascript",
+      "source": "view.innerHTML = \"fixed\"\n + value;\n",
+      "expected": [
+        {
+          "rule": "dom-html",
+          "line": 1
+        }
+      ],
+      "rationale": "Expression continues on next line."
+    },
+    {
+      "id": "dom-text",
+      "language": "javascript",
+      "source": "view.textContent = value;\n",
+      "expected": [],
+      "rationale": "Text-only DOM sink."
+    },
+    {
+      "id": "dom-fixed-asi",
+      "language": "javascript",
+      "source": "view.innerHTML = \"<p>fixed</p>\"\nview.textContent = value\n",
+      "expected": [],
+      "rationale": "Fixed HTML literal followed by separate statement."
+    },
+    {
+      "id": "dom-computed",
+      "language": "javascript",
+      "source": "view[\"innerHTML\"] = value;\n",
+      "expected": [
+        {
+          "rule": "dom-html",
+          "line": 1
+        }
+      ],
+      "rationale": "Known coverage challenge: computed property."
+    },
+    {
+      "id": "hash-md5",
+      "language": "python",
+      "source": "import hashlib\nhashlib.md5(data)\n",
+      "expected": [
+        {
+          "rule": "weak-hash",
+          "line": 2
+        }
+      ],
+      "rationale": "Weak hash construction, purpose needs review."
+    },
+    {
+      "id": "hash-sha1",
+      "language": "python",
+      "source": "from hashlib import sha1 as digest\ndigest(data)\n",
+      "expected": [
+        {
+          "rule": "weak-hash",
+          "line": 2
+        }
+      ],
+      "rationale": "Weak hash alias."
+    },
+    {
+      "id": "hash-sha256",
+      "language": "python",
+      "source": "import hashlib\nhashlib.sha256(data)\n",
+      "expected": [],
+      "rationale": "Not a weak-hash candidate."
+    },
+    {
+      "id": "hash-sha512",
+      "language": "python",
+      "source": "import hashlib\nhashlib.sha512(data)\n",
+      "expected": [],
+      "rationale": "Not a weak-hash candidate."
+    },
+    {
+      "id": "hash-new",
+      "language": "python",
+      "source": "import hashlib\nhashlib.new(\"md5\", data)\n",
+      "expected": [
+        {
+          "rule": "weak-hash",
+          "line": 2
+        }
+      ],
+      "rationale": "Known coverage challenge: generic hash constructor."
+    }
+  ]
+}
