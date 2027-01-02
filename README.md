@@ -182,9 +182,11 @@ jun-audit sast --scope ~/.config/jun-security-auditor/scope.json kenseki --json
 | dynamic-code | 95 | Python eval/exec、JS eval/Functionの呼び出し |
 | deserialization | 502 | Python pickle/dill/marshalの読込、明示SafeLoader以外のyaml.load系など |
 | tls-verification | 295 | requests/httpxのverify=False、未検証SSLコンテキスト |
-| archive-extraction | 22 | filter未指定のextractall呼び出し（ZIP等も候補になる） |
+| archive-extraction | 22 | 明示的な `filter="data"` 以外のextractall呼び出し（未指定、None、fully_trusted、動的/カスタムフィルタ、ZIP等も確認候補になる） |
 | dom-html | 79 | JS innerHTML/outerHTMLへの動的代入、insertAdjacentHTML、document.write/writeln |
 | weak-hash | 328 | hashlibのMD5/SHA-1コンストラクタ（非セキュリティ用途も要確認） |
+
+**SAST精度改善:** アーカイブではフィルタ指定の有無だけで安全と判断せず、明示的な文字列 `filter="data"` 以外を確認候補とする。カスタムフィルタの安全性、Pythonのバージョン、メンバーのリンク・展開先などは別途確認が必要。JSではセミコロンなしの固定文字列の代入に続く別行の識別子による誤検出を抑制する。演算子・メソッド呼び出しなどで続く式は引き続き候補とする。どちらも限定的な構文パターンであり、脆弱性確定や安全性保証ではない。
 
 対応: UTF-8 PythonのAST、JS/mjs/cjsの限定的字句解析、HTML内のインラインclassic/module script。Pythonの単純なimport別名と単一先行代入を参照するが、真の名前解決・データフロー・テイント解析・検証関数・分岐・実行時の攻撃可能性は解析しない。SQLの変数経由・複雑なORM、パラメータの出所、JSの正規表現/テンプレート/計算プロパティ/フレームワークなどは誤検出・見逃しがある。テンプレート内の式は解析しないため未検証を併記する。TypeScript/JSX/Vue/Svelte、外部script、HTMLイベント属性などは対象外。一般的な入力検証漏れを網羅的に証明するものではない。
 
