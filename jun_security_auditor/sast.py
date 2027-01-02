@@ -124,8 +124,13 @@ def python_candidates(text):
                 isinstance(keywords.get("verify"), ast.Constant) and keywords["verify"].value is False)
                 or name == "ssl._create_unverified_context"):
             yield "tls-verification", line
-        if attr == "extractall" and "filter" not in keywords:
-            yield "archive-extraction", line
+        if attr == "extractall":
+            # A keyword alone is not evidence of a safe extraction policy.
+            # Only the explicit built-in "data" filter is recognized here;
+            # custom callables and dynamic expressions need manual review.
+            extraction_filter = keywords.get("filter")
+            if not (isinstance(extraction_filter, ast.Constant) and extraction_filter.value == "data"):
+                yield "archive-extraction", line
         if name in {"hashlib.md5", "hashlib.sha1"}:
             yield "weak-hash", line
 
@@ -219,11 +224,24 @@ def js_candidates(text, counts):
         before = tokens[i - 1][0] if i else None
         following = [t[0] for t in tokens[i + 1:i + 4]]
         if value in {"innerHTML", "outerHTML"} and before in {".", "?."} and following:
-            if following[0] in {"+=", "??=", "&&=", "||="} or (
-                following[0] == "=" and len(following) >= 2 and
-                (following[1] != "<literal>" or (len(following) >= 3 and following[2] not in {";", "}", ")"}))
-            ):
+            if following[0] in {"+=", "??=", "&&=", "||="}:
                 yield "dom-html", line
+            elif following[0] == "=" and len(following) >= 2:
+                if following[1] != "<literal>":
+                    yield "dom-html", line
+                elif len(following) >= 3 and following[2] not in {";", "}", ")"}:
+                    # A new identifier on the next line can start a new
+                    # statement (automatic semicolon insertion). Do not
+                    # suppress continuations such as +, (, [, . or in.
+                    next_token, next_line = tokens[i + 3]
+                    literal_line = tokens[i + 2][1]
+                    starts_statement = (
+                        next_line > literal_line
+                        and IDENT.fullmatch(next_token)
+                        and next_token not in {"in", "instanceof"}
+                    )
+                    if not starts_statement:
+                        yield "dom-html", line
         if value in {"insertAdjacentHTML", "write", "writeln"} and before == "." and following[:1] == ["("]:
             if value == "insertAdjacentHTML" or (i >= 2 and tokens[i - 2][0] == "document"):
                 yield "dom-html", line
